@@ -347,19 +347,21 @@ const RECV_STATUS = {
   this_old: ["Needs an update", "warn"], other_home: ["Taken", "muted"], not_co_owner: ["Taken", "muted"],
   home_only: ["Refused", "warn"],
 };
+/* What was asked for: Home Assistant accepting a command is not the device doing it (activity.py ACT_VERBS). */
 const ACT_VERBS = {
-  turn_on: "Turned on", turn_off: "Turned off", toggle: "Switched", lock: "Locked",
-  unlock: "Unlocked", open: "Opened", close: "Closed", stop: "Stopped", set_position: "Moved",
-  set_temperature: "Set the temperature of", set_hvac_mode: "Changed the mode of",
-  activate: "Activated", run: "Ran", press: "Pressed", set_value: "Changed", select: "Changed",
-  play_pause: "Played or paused",
+  turn_on: "Asked to turn on", turn_off: "Asked to turn off", toggle: "Asked to switch", lock: "Asked to lock",
+  unlock: "Asked to unlock", open: "Asked to open", close: "Asked to close", stop: "Asked to stop",
+  set_position: "Asked to move", set_temperature: "Asked to set the temperature of",
+  set_hvac_mode: "Asked to change the mode of", activate: "Asked to start", run: "Asked to run",
+  press: "Asked to press", set_value: "Asked to change", select: "Asked to change",
+  play_pause: "Asked to play or pause",
 };
 const REFUSED_SAY = {
   view_only: "view only", out_of_scope: "not part of this share", bad_action: "action not allowed",
   revoked: "share was turned off", expired: "share had ended", used_up: "no opens left",
   not_yet: "not open yet", unknown: "wrong link", bad_secret: "wrong link",
   bad_signature: "share was changed outside Home Assistant", too_many: "too many attempts",
-  sign_in: "not signed in", bad_code: "wrong code", signed_out: "signed out by you",
+  sign_in: "not signed in", bad_code: "wrong code", confirm: "a wrong code was typed", signed_out: "signed out by you",
   slow_down: "too many requests from one place", full: "too many watching at once",
 };
 // announce-seam: spoken messages (announce.py): what a refusal was, the speakers' kinds of device
@@ -2085,7 +2087,7 @@ class XeniaPanel extends HTMLElement {
         return [`${what} since ${fmtWhen(parseTime(r.since))}`, r.of === "refused"];
       }
       case "act": {
-        const verb = ACT_VERBS[r.action] || (r.action ? `Used “${String(r.action).replace(/_/g, " ")}” on` : "Used");
+        const verb = ACT_VERBS[r.action] || (r.action ? `Asked for “${String(r.action).replace(/_/g, " ")}” on` : "Asked to use");
         return [`${actor ? `${actor} ${lowerFirst(verb)}` : verb} ${nameOf(r.entity)}`, false];
       }
       case "refused": {

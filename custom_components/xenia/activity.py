@@ -57,7 +57,7 @@ REASONS = {
     "slow_down": "too many requests from one place", "full": "too many watching at once",
     "no_history": "the share has no history", "history_window": "outside the history period",
     "open_first": "the link had to be opened again", "busy_history": "history was busy",
-    "clamped": "outside the allowed range", "confirm": "the code was not typed again",
+    "clamped": "outside the allowed range", "confirm": "a wrong code was typed",
     "outside_window": "outside their times", "not_open_now": "the share's condition was not met",
     "presence": "a zone-only share", "stats_only": "the share shows summaries only",
     "not_camera": "not a camera in the share", "no_credential": "not part of the share",
@@ -82,16 +82,21 @@ REASONS = {
     "push_bad": "the phone's notification address was not accepted", "push_sign_in": "not signed in",
 }
 
+# What a person asked for. Home Assistant accepting the command is not the device doing it
+# (a cloud lock can accept "unlock" and stay locked), so an action is said as asked; the
+# device's own change is its own line.
 ACT_VERBS = {
-    "turn_on": "turned on", "turn_off": "turned off", "toggle": "switched", "lock": "locked",
-    "unlock": "unlocked", "open": "opened", "close": "closed", "stop": "stopped",
-    "set_position": "moved", "activate": "started", "run": "ran", "press": "pressed",
-    "set_temperature": "set the temperature of", "set_hvac_mode": "changed the mode of",
-    "set_value": "set", "select": "changed", "play_pause": "played or paused",
-    "arm_home": "armed (home)", "arm_away": "armed (away)", "arm_night": "armed (night)",
-    "disarm": "disarmed", "trigger": "triggered", "media_play": "played", "media_pause": "paused",
-    "volume_set": "changed the volume of", "set_fan_mode": "changed the fan of",
-    "set_percentage": "changed the speed of", "announce": "announced on",
+    "turn_on": "asked to turn on", "turn_off": "asked to turn off", "toggle": "asked to switch",
+    "lock": "asked to lock", "unlock": "asked to unlock", "open": "asked to open", "close": "asked to close",
+    "stop": "asked to stop", "set_position": "asked to move", "activate": "asked to start",
+    "run": "asked to run", "press": "asked to press",
+    "set_temperature": "asked to set the temperature of", "set_hvac_mode": "asked to change the mode of",
+    "set_value": "asked to set", "select": "asked to change", "play_pause": "asked to play or pause",
+    "arm_home": "asked to arm (home)", "arm_away": "asked to arm (away)", "arm_night": "asked to arm (night)",
+    "disarm": "asked to disarm", "trigger": "asked to trigger", "media_play": "asked to play",
+    "media_pause": "asked to pause", "volume_set": "asked to change the volume of",
+    "set_fan_mode": "asked to change the fan of", "set_percentage": "asked to change the speed of",
+    "announce": "asked to announce on",
 }
 
 PUSH_KINDS = {"ring": "a doorbell", "alert": "an alert", "ends": "an ending-soon", "test": "a test"}
@@ -222,10 +227,10 @@ class _Say:
 
 
 def act_phrase(action: Any, device: str) -> str:
-    """'unlocked Front door': the verb an action is said with, shared with the Logbook."""
+    """'asked to unlock Front door': the verb an action is said with, shared with the Logbook."""
     verb = ACT_VERBS.get(str(action)) if action else None
     if verb is None:
-        verb = f"used “{str(action).replace('_', ' ')}” on" if action else "used"
+        verb = f"asked for “{str(action).replace('_', ' ')}” on" if action else "asked to use"
     return f"{verb} {device}"
 
 

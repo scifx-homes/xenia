@@ -25,6 +25,28 @@ jobs:
         with:
           category: integration
 
+  dco:
+    # Every commit of a pull request carries a Signed-off-by line (CONTRIBUTING.md).
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Signed-off-by on every commit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          bad=0
+          for c in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            if ! git log -1 --format=%B "$c" | grep -qE '^Signed-off-by: .+ <[^>]+@[^>]+>$'; then
+              echo "::error::Commit $c has no Signed-off-by line. Use git commit -s (see CONTRIBUTING.md)."
+              bad=1
+            fi
+          done
+          exit $bad
+
   logic:
     runs-on: ubuntu-latest
     steps:

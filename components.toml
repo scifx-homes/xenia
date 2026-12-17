@@ -6,8 +6,9 @@
 
 [component.repo]
 status = "shipped"
-what = "The repository itself: licence and notice, security policy, readme, changelog, HACS + CI."
+what = "The repository itself: licence and notice, security policy, contributing and conduct, readme, changelog, HACS + CI."
 paths = [".github/**", ".gitignore", ".gitattributes", "LICENSE", "NOTICE", "SECURITY.md", "README.md", "CHANGELOG.md",
+         "CONTRIBUTING.md", "CODE_OF_CONDUCT.md",
          "hacs.json", "docs/GUIDE.md", "docs/PROTECTION.md", "docs/images/**", "components.toml", "tools/check_components.py",
          "docs/EVENTS.md", "blueprints/**"]
 

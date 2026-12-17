@@ -548,15 +548,17 @@
 
   // --------------------------------------------------------------- toast
   let toastTimer = 0;
-  function toast(msg) {
+  function toast(msg, ms) {
     toastEl.textContent = msg;
     toastEl.hidden = false;
     requestAnimationFrame(() => toastEl.classList.add('show'));
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toastEl.classList.remove('show');
-      setTimeout(() => { if (!toastEl.classList.contains('show')) toastEl.hidden = true; }, 300);
-    }, 4500);
+    toastTimer = setTimeout(toastOff, ms || 4500);
+  }
+  function toastOff() {
+    clearTimeout(toastTimer);
+    toastEl.classList.remove('show');
+    setTimeout(() => { if (!toastEl.classList.contains('show')) toastEl.hidden = true; }, 300);
   }
 
   // ------------------------------------------------------------- confirm
@@ -620,6 +622,48 @@
     }
     toast(say);
     return false;
+  }
+
+  // Home Assistant accepting a command is not the device doing it: a cloud lock can say yes
+  // and stay locked. After a lock, cover, valve or alarm action the page says it was sent and
+  // waits for the device's own state, which arrives on the page's usual updates.
+  const WAIT_MS = 30000;
+  const waiting = new Map(); // entity_id -> { want, says, timer }
+  function expectedStates(domain, action) {
+    if (domain === 'lock') {
+      return ({ unlock: ['unlocked', 'unlocking', 'open', 'opening'], open: ['open', 'opening', 'unlocked', 'unlocking'],
+        lock: ['locked', 'locking'] })[action] || null;
+    }
+    if (domain === 'cover' || domain === 'valve') {
+      return ({ open: ['open', 'opening'], close: ['closed', 'closing'] })[action] || null;
+    }
+    if (domain === 'alarm_control_panel') {
+      if (action === 'disarm') return ['disarmed'];
+      if (action === 'trigger') return ['triggered'];
+      if (action.startsWith('arm_')) return [`armed_${action.slice(4)}`, 'arming'];
+    }
+    return null;
+  }
+  function waitForDevice(e, action, name) {
+    const was = waiting.get(e.entity_id);
+    if (was) { clearTimeout(was.timer); waiting.delete(e.entity_id); }
+    const want = expectedStates(e.domain, action);
+    if (!want || want.includes(e.state)) return;
+    const w = { want, says: `Sent — waiting for ${name}…`, timer: 0 };
+    w.timer = setTimeout(() => {
+      if (waiting.get(e.entity_id) !== w) return;
+      waiting.delete(e.entity_id);
+      toast(`${name} hasn't reported back yet. It may be slow or offline.`, 8000);
+    }, WAIT_MS);
+    waiting.set(e.entity_id, w);
+    toast(w.says, WAIT_MS);
+  }
+  function deviceReported(e) {
+    const w = waiting.get(e.entity_id);
+    if (!w || !w.want.includes(e.state)) return;
+    clearTimeout(w.timer);
+    waiting.delete(e.entity_id);
+    if (toastEl.textContent === w.says) toastOff();
   }
 
   // The code asked again, in the page's own dialog style.
@@ -735,6 +779,7 @@
     setBusy(v, busyEl, true);
     const ok = await act(e.entity_id, action, data);
     setBusy(v, busyEl, false);
+    if (ok) { const now = S.ents.get(v.eid) || e; waitForDevice(now, action, nameOf(v, now)); }
     // Success: show what the server returned. Failure: put the control back.
     syncControls(v);
     return ok;
@@ -1102,6 +1147,7 @@
     // keep the name the page already shows.
     if (fromAct && prev && prev.attributes.friendly_name) e.attributes.friendly_name = prev.attributes.friendly_name;
     S.ents.set(e.entity_id, e);
+    deviceReported(e);
     // Paused or confirmed since the page drew it: controls come or go, so draw again.
     if (prev && !!prev.paused !== !!e.paused) { refresh(); return; }
     for (const v of S.views.get(e.entity_id) || []) updateView(v, e);

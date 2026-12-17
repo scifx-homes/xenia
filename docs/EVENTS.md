@@ -202,14 +202,18 @@ panel or in this Home Assistant) or `system` (Xenia itself). A kind this version
 know is still listed, under Other, with its name in words.
 
 The same words are used in Home Assistant's Logbook for `xenia_access` events ("Sam
-unlocked it via Weekend sitter").
+asked to unlock it via Weekend sitter").
+
+An action is said as **asked**: Home Assistant accepting the command is not the device doing
+it (a cloud lock can accept "unlock" and stay locked). What the device then did is its own
+line in its history.
 
 | Kind | Group | Sentence (sample names) |
 |---|---|---|
 | `open` | Sign-ins | Sam opened Weekend sitter |
 | `signin` | Sign-ins | Sam signed in to Weekend sitter |
 | `signout` | Sign-ins | Sam signed out of Weekend sitter |
-| `act` | Actions | Sam unlocked Front door lock |
+| `act` | Actions | Sam asked to unlock Front door lock |
 | `failed` | Actions | Front door lock did not respond |
 | `owner_act` | Actions | Jordan changed Front door lock to unlocked |
 | `snapshot` | Actions | Sam looked at a picture from Front door camera |

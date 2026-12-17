@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.1
+
+- **Activity no longer shows a false refusal** when a device asks for the person's code again. Being asked for the code is the normal first step; only a wrong code is listed as refused, and the line now says "a wrong code was typed".
+- **Actions now say what was asked**, for example "Sam asked to unlock Front door lock". Home Assistant accepting a command does not mean the device did it; some cloud locks accept and stay locked.
+- **The phone page waits for the device.** After a lock, door, garage, valve or alarm action it says "Sent — waiting for …" until the device reports the new state, and tells you calmly if it has not reported back within 30 seconds.
+- **Alarm panel buttons fit on a phone.** On a narrow screen the alarm's Home, Away, Night and Disarm buttons ran past the card's right edge; they now wrap onto a second line. The same fix covers locks with Open, covers, media players, vacuums and mowers.
+- **Security reports:** SECURITY.md asks you to reproduce the problem yourself and, where you can, include a proposed fix.
+- **Contributing:** CONTRIBUTING.md (bugs, ideas, security, how to send a change, Apache-2.0 with DCO sign-off, AI-assisted contributions), a Code of Conduct (Contributor Covenant 2.1) and a pull request template. Pull requests are checked for a `Signed-off-by` line.
+
 ## 1.0.0 — first release
 
 - **Share parts of your home** with people and with other homes: pick devices, or a whole dashboard view with its layout, each one see-only or with control, for a few hours, a night, a week or with no end.

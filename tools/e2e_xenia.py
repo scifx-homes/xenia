@@ -1681,6 +1681,12 @@ async def holder_limits_checks(s, a: HA, b: HA):
     hc = holder_of(s, sec)
     st, r = await hc.post("signin", {"code": "135792"})
     hc.session = r.get("session")
+    async with s.post(hc.url("act"), headers=hc.hdr(),
+                      json={"entity_id": "input_boolean.lamp_on", "action": "toggle"}) as rr:
+        first = (rr.status, (await rr.json(content_type=None)).get("code"))
+    led = (await a.call("xenia/ledger", share_id=sec["id"], limit=50))["rows"]
+    ck("no code sent yet: the page is asked for it, and that is not a refusal in the history",
+       first == (403, "confirm") and not any(x["what"] == "refused" for x in led), str((first, led[-3:])))
     outs = []
     for i in range(5):
         async with s.post(hc.url("act"), headers=hc.hdr(),
@@ -1691,6 +1697,8 @@ async def holder_limits_checks(s, a: HA, b: HA):
     ck("five wrong codes typed again sign the person out", st == 401 and r.get("code") == "sign_in", str((outs, st, r)))
     led = (await a.call("xenia/ledger", share_id=sec["id"], limit=50))["rows"]
     ck("the owner's history says so", any(x["what"] == "signed_out" and x.get("why") == "wrong codes" for x in led))
+    ck("each wrong code typed again is a refusal in the history",
+       sum(1 for x in led if x["what"] == "refused" and x.get("code") == "confirm") >= 1, str(led[-8:]))
     hc.session = None
     codes = []
     for i in range(11):
@@ -2133,7 +2141,7 @@ async def activity_checks(s, a: HA, b: HA):
            all(x["raw"]["n"] < first["entries"][-1]["raw"]["n"] for x in nxt["entries"]))
         mine = await a.call("xenia/activity", share_id=sid, limit=50)
         says = [x["say"] for x in mine["entries"]]
-        ck("one share: its lines, in sentences", "Sam turned on Living lamp" in says and
+        ck("one share: its lines, in sentences", "Sam asked to turn on Living lamp" in says and
            "Sam signed in to Activity e2e" in says and "You created Activity e2e" in says, str(says))
         ck("a wrong code, said plainly", says.count("A wrong code was typed on Activity e2e") == 3, str(says))
         ck("a refusal, with its reason", any(x.startswith("Sam was refused at Living temperature") for x in says))
@@ -2144,7 +2152,7 @@ async def activity_checks(s, a: HA, b: HA):
            and all(x["person"]["id"] == pid["Sam"] for x in sam["entries"]), str([x["raw"] for x in sam["entries"]][:2]))
         ref = await a.call("xenia/activity", share_id=sid, groups=["refused"], limit=50)
         ck("one group", ref["entries"] and {x["group"] for x in ref["entries"]} == {"refused"})
-        q = await a.call("xenia/activity", q="living lamp turned", limit=50)
+        q = await a.call("xenia/activity", q="living lamp asked to turn", limit=50)
         ck("search over the sentences", q["entries"] and all("Living lamp" in x["say"] for x in q["entries"]))
         q = await a.call("xenia/activity", q="127.0.0.1", limit=50)
         ck("search never looks at addresses", q["entries"] == [])
@@ -2180,7 +2188,7 @@ async def activity_checks(s, a: HA, b: HA):
         import io as _io
         rows = list(_csv.reader(_io.StringIO(text.lstrip("\ufeff"))))
         ck("CSV: a header and the share's lines", rows[0][:5] == ["time", "local_time", "kind", "group", "sentence"]
-           and len(rows) - 1 == len(mine["entries"]) and any(r_[4] == "Sam turned on Living lamp" for r_ in rows[1:]), str(rows[:2]))
+           and len(rows) - 1 == len(mine["entries"]) and any(r_[4] == "Sam asked to turn on Living lamp" for r_ in rows[1:]), str(rows[:2]))
         async with s.get(f"{A}/api/xenia-activity.csv") as r:
             ck("CSV needs a login", r.status == 401)
         # keeping activity

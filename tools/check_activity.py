@@ -202,7 +202,7 @@ def filters(h, rows):
     ck("search never looks in the raw line (addresses)", got == [], len(got))
     got, _ = all_pages(h, A.Filter.make(NAMES, person="p-nobody"), 50, 500)
     ck("an unknown person matches nothing", got == [])
-    one = A.query(h, NAMES, A.Filter.make(NAMES, share="s-door", groups=["actions"], q="unlocked"), None, 3)
+    one = A.query(h, NAMES, A.Filter.make(NAMES, share="s-door", groups=["actions"], q="asked to unlock"), None, 3)
     ck("filters combine", one["entries"] and all(e["kind"] == "act" and e["source"] == "home" for e in one["entries"]))
 
 
@@ -224,8 +224,99 @@ def sentences():
     ck("owner source", A.source_of({"what": "created"}) == "owner")
     ck("phone source", A.source_of({"what": "open", "src": "1.2.3.4"}) == "phone")
     ck("logbook says it with the same verb", A.logbook_message({"what": "act", "action": "unlock",
-                                                                "label": "Front door"}) == "unlocked it via Front door")
+                                                                "label": "Front door"}) == "asked to unlock it via Front door")
+    # Home Assistant accepting a command is not the device doing it (a cloud lock can stay locked).
+    ck("an action is said as asked, never as done",
+       say({"what": "act", "share": "s-door", "who": "Riley", "entity": "lock.front", "action": "unlock"})
+       == "Riley asked to unlock Front door lock"
+       and say({"what": "act", "share": "s-door", "who": "Riley", "entity": "lock.front", "action": "lock"})
+       == "Riley asked to lock Front door lock"
+       and say({"what": "act", "share": "s-door", "who": "Riley", "entity": "lock.front", "action": "open"})
+       == "Riley asked to open Front door lock"
+       and say({"what": "act", "share": "s-sit", "who": "Sam", "entity": "light.hall", "action": "turn_on"})
+       == "Sam asked to turn on Hall light")
+    ck("...every known action, and an unknown one",
+       all(v.startswith("asked ") for v in A.ACT_VERBS.values())
+       and say({"what": "act", "share": "s-sit", "who": "Sam", "entity": "light.hall", "action": "do_thing"})
+       == "Sam asked for “do thing” on Hall light")
     ck("logbook: announce", A.logbook_message({"what": "announce", "label": "Kitchen"}) == "announced on it via Kitchen")
+
+
+def code_again():
+    """http.py ActView: the first step of "type your code again" (sent without a code) is
+    not written as a refusal; a wrong code still is, and still counts."""
+    print("\n3b. The code asked again (the act endpoint)")
+    import asyncio
+    from unittest import mock
+    from aiohttp import web
+    from aiohttp.test_utils import make_mocked_request
+    from custom_components.xenia import grant as G
+    from custom_components.xenia import http as H
+    from custom_components.xenia.const import DOMAIN
+
+    share = G.Share(id="s-code", label="Front door", kind="any", secret_sha256="0" * 64, created=0.0,
+                    entities=[G.Scoped("lock.front", "control", confirm=True)], auth=True)
+    person = G.add_person(share, "Riley", "432198")
+    guard = G.CodeGuard()
+    hass = mock.MagicMock()
+    hass.states.get = lambda eid: None
+    hass.data = {DOMAIN: {"codes": guard}}
+    app = web.Application()
+    app["hass"] = hass
+    st = mock.Mock()
+    view = H.ActView()
+    view._open = lambda request, share_id, *a, **k: (st, share, person)
+
+    def post(body):
+        tr = mock.Mock()
+        tr.get_extra_info = lambda k, d=None: ("203.0.113.5", 4000) if k == "peername" else d
+        req = make_mocked_request("POST", f"/api/scifx-share/{share.id}/act", app=app, transport=tr)
+        with mock.patch.object(H, "_bound", lambda hass, share: None):
+            r = asyncio.run(view.act(req, share.id, body))
+        return r.status, json.loads(r.body)
+
+    def refusals():
+        return [c for c in st.note.call_args_list if c.args and c.args[0] == "refused"]
+
+    status, body = post({"entity_id": "lock.front", "action": "unlock"})
+    ck("no code sent: the page is asked for it (403 confirm)", status == 403 and body.get("code") == "confirm",
+       (status, body))
+    ck("...and that first step is not written as a refusal", refusals() == [], refusals())
+    ck("...nor counted as a wrong code", guard.person == {} and guard.share == {}, (guard.person, guard.share))
+    status, body = post({"entity_id": "lock.front", "action": "unlock", "confirm": "111111"})
+    got = refusals()
+    ck("a wrong code: still refused (403 confirm)", status == 403 and body.get("code") == "confirm", (status, body))
+    ck("...written as a refusal, with who and where",
+       len(got) == 1 and got[0].kwargs.get("code") == "confirm" and got[0].kwargs.get("who") == "Riley"
+       and got[0].kwargs.get("entity") == "lock.front", got)
+    ck("...and counted as a wrong code (per person and per share)",
+       guard.person.get((share.id, person.id)) == 1 and len(guard.share.get(share.id, [])) == 1,
+       (guard.person, guard.share))
+    ck("the sentence for it says a wrong code was typed",
+       A.sentence({"what": "refused", "share": "s-door", "who": "Riley", "entity": "lock.front", "code": "confirm"},
+                  NAMES)[0] == "Riley was refused at Front door lock: a wrong code was typed")
+
+
+def page_waits():
+    """The phone page and the panel say an action as sent/asked, and the page waits for the device."""
+    print("\n3c. The page waits for the device")
+    www = os.path.join(ROOT, "custom_components", "xenia", "www")
+    js = open(os.path.join(www, "share.js"), encoding="utf-8").read()
+    panel = open(os.path.join(www, "panel.js"), encoding="utf-8").read()
+    ck("share.js: after a lock, cover, valve or alarm action it says it was sent and waits",
+       "Sent — waiting for ${name}…" in js and "const WAIT_MS = 30000;" in js
+       and re.search(r"const ok = await act\(e\.entity_id, action, data\);[^}]*waitForDevice\(", js, re.S))
+    ck("share.js: the expected states, for locks, covers and valves, and alarms",
+       all(w in js for w in ("unlock: ['unlocked', 'unlocking', 'open', 'opening']", "lock: ['locked', 'locking']",
+                             "open: ['open', 'opening'], close: ['closed', 'closing']",
+                             "if (action === 'disarm') return ['disarmed'];", "[`armed_${action.slice(4)}`, 'arming']")))
+    ck("share.js: the device's own state ends the wait (every update goes through applyEntity)",
+       re.search(r"function applyEntity\(e, fromAct\) \{.*?S\.ents\.set\(e\.entity_id, e\);\s*deviceReported\(e\);", js, re.S))
+    ck("share.js: after 30 s, a calm note",
+       "hasn't reported back yet. It may be slow or offline." in js)
+    verbs = re.search(r"const ACT_VERBS = \{(.*?)\};", panel, re.S).group(1)
+    ck("panel.js: a share's own log says actions as asked too",
+       re.findall(r'"([^"]*)"', verbs) and all(v.startswith("Asked to") for v in re.findall(r'"([^"]*)"', verbs)))
 
 
 def verify(root, h):
@@ -504,6 +595,8 @@ def main() -> int:
         filters(h, rows)
         same_names()
         sentences()
+        code_again()
+        page_waits()
         verify(root, h)
         prune(root, h)
         nothing_secret(root)

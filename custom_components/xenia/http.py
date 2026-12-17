@@ -887,6 +887,10 @@ class ActView(_Base):
         except G.Refused as err:
             if err.code == "confirm" and person is not None and confirm:
                 _confirm_miss(hass, st, share, person, src)
+            # "Type your code again" with no code sent is the first step of a normal use
+            # (the page asks for the code, then sends it): not a refusal. A wrong code is.
+            if err.code == "confirm" and not confirm:
+                return self._refuse(err, request)
             # Refusals are written up to a number per share, then counted (store.note);
             # the names a holder sends are written only when they look like names.
             st.note("refused", share, code=err.code, entity=_field(eid), action=_field(action), who=who, pid=pid, by=by,

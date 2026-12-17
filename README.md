@@ -16,7 +16,7 @@
 
 *Xenia* (ZEE-nee-a) is the old Greek word for the bond between a host and a guest.
 
-> **First release (1.0).** Every change runs through hundreds of automated end-to-end checks on linked test homes. Questions and ideas are welcome in [Discussions](https://github.com/scifx-homes/xenia/discussions), bugs in [Issues](https://github.com/scifx-homes/xenia/issues).
+> **First public release (1.0.1).** Every change runs through hundreds of automated end-to-end checks on linked test homes. Questions and ideas are welcome in [Discussions](https://github.com/scifx-homes/xenia/discussions), bugs in [Issues](https://github.com/scifx-homes/xenia/issues).
 
 [Watch what Xenia is for (3:54)](https://scifx.homes/xenia/) · [all the videos](https://scifx.homes/xenia/#watch) · [How to use it](docs/GUIDE.md) · [What it protects](docs/PROTECTION.md)
 
@@ -155,8 +155,8 @@ python tools/check_push.py           # notifications, no Home Assistant needed
 python tools/check_announce.py       # speaking to the house, no Home Assistant needed
 python tools/check_activity.py       # the Activity tab, no Home Assistant needed
 python tools/check_visitors.py       # the person sensors, no Home Assistant needed
-python tools/e2e_xenia.py --restart  # 376 checks on two real Home Assistants
-python tools/e2e_two_house.py --restart  # 84 checks: two homes over a cable the test can cut
+python tools/e2e_xenia.py --restart  # 382 checks on two real Home Assistants
+python tools/e2e_two_house.py --restart  # 86 checks: two homes over a cable the test can cut
 python tools/e2e_intercom.py <url> <config>     # 73 checks: a test camera, live and talking
 python tools/e2e_intercom_page.py <url> <config> <out>  # 50 checks: the same on the phone page
 python tools/e2e_push.py <url> <config>         # 73 checks: notifications, end to end
@@ -167,7 +167,7 @@ python tools/e2e_visitors.py <url> <config>     # 33 checks: the person sensors 
 python tools/check_scifx.py <config>  # a home's .scifx against the format's definitions
 ```
 
-These suites run on every change. To report a security problem privately, see [SECURITY.md](SECURITY.md).
+These suites run on every change. To send a change, see [CONTRIBUTING.md](CONTRIBUTING.md); to report a security problem privately, see [SECURITY.md](SECURITY.md).
 
 ## Licence
 

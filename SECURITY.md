@@ -13,6 +13,8 @@ Do not open a public issue for anything that could give access to a home.
 
 Include the Xenia and Home Assistant versions, what you did, what you expected, and what happened. A small reproduction helps most.
 
+Please reproduce the problem yourself before you report it and, where you can, include a proposed fix. Reports that are unverified output of automated or AI tools may be closed.
+
 ## What counts
 
 Anything that lets a link holder, a linked home or a page do more than the share allows, for example:

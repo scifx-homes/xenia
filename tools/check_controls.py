@@ -143,5 +143,12 @@ for dom, acts in G.ACTIONS.items():
                         ok(c2["key"] in G.ACTIONS[dom][action][1],
                            "%s.%s sends '%s', which the judge would drop" % (dom, action, c2["key"]))
 
+# The page's row of buttons (an alarm's four, a lock with Open, a cover, a player) wraps on a
+# narrow phone instead of running past the card's right edge (seen on a phone with 1.0.0).
+_css = open(os.path.join(PKG, "www", "share.css"), encoding="utf-8").read()
+_seg = next((ln for ln in _css.splitlines() if ln.startswith(".seg {")), "")
+_btn = next((ln for ln in _css.splitlines() if ln.startswith(".seg .btn {")), "")
+ok("flex-wrap: wrap" in _seg, "share.css: .seg must wrap: " + _seg)
+ok("min-width: max-content" in _btn and "flex: 1 1 0" in _btn, "share.css: .seg .btn must keep its label and share the line: " + _btn)
 print("%d of %d" % (PASS, PASS + FAIL))
 sys.exit(1 if FAIL else 0)

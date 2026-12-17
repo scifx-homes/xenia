@@ -193,8 +193,10 @@ h1:focus { outline: none; }
 .btn.run { flex: none; padding: 0 16px; min-width: 88px; }
 .btn.run.done { background: var(--secure-soft); color: var(--secure); border-color: transparent; }
 
-.seg { display: flex; gap: 8px; }
-.seg .btn { flex: 1; padding: 0 10px; }
+.seg { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Equal widths when they fit on one line; on a narrow phone they wrap onto the next line
+   instead of running past the card (an alarm's four buttons, a lock with Open, a cover, a player). */
+.seg .btn { flex: 1 1 0; min-width: max-content; padding: 0 10px; }
 .seg .btn.current { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 
 /* big on/off switch */
