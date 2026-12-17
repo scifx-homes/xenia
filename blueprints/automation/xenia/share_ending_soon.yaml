@@ -1,0 +1,50 @@
+blueprint:
+  name: "Xenia: a share I hold ends soon"
+  description: >-
+    In the home that receives: do something before a share from another home ends, so you can
+    ask for more time. Uses the connection's sensor (sensor.<name>_connection).
+    Available to the action: home, share, ends_at and message.
+  domain: automation
+  input:
+    connection:
+      name: Connection
+      selector:
+        entity:
+          integration: xenia
+          domain: sensor
+    hours:
+      name: How long before
+      default: 24
+      selector:
+        number:
+          min: 1
+          max: 168
+          unit_of_measurement: h
+    alert_action:
+      name: Then
+      description: "What to do, e.g. notify a phone with message: {{ message }}"
+      selector:
+        action: {}
+
+mode: single
+
+trigger_variables:
+  connection: !input connection
+  hours: !input hours
+
+variables:
+  home: "{{ state_attr(connection, 'home') }}"
+  share: "{{ state_attr(connection, 'share') }}"
+  ends_at: "{{ state_attr(connection, 'ends_at') }}"
+  message: "{{ share }} from {{ home }} ends {{ ('in ' ~ time_until(as_datetime(ends_at))) if ends_at else 'soon' }}."
+
+triggers:
+  - trigger: template
+    value_template: >-
+      {% set end = state_attr(connection, 'ends_at') %}
+      {{ end is not none and states(connection) not in ['ended', 'unavailable']
+         and 0 < (as_datetime(end) - now()).total_seconds() < (hours | float) * 3600 }}
+
+actions:
+  - choose: []
+    default: !input alert_action

@@ -1,0 +1,41 @@
+name: Validate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# The checks only read the repository.
+permissions:
+  contents: read
+
+jobs:
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # master, 2026-12-09
+
+  hacs:
+    # the HACS action can only read public repositories
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main, 2026-12-09
+        with:
+          category: integration
+
+  logic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install cryptography
+      - run: python tools/check_grant.py
+      - run: python tools/check_view.py
+      - run: python tools/check_visitors.py
+      - run: python tools/check_record_audio.py
+      - run: pip install jsonschema
+      - run: node --check custom_components/xenia/www/panel.js && node --check custom_components/xenia/www/share.js && node --check custom_components/xenia/www/strategy.js

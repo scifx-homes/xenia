@@ -1,0 +1,121 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Xenia",
+        "description": "Share parts of this home with people and with other homes, and connect to what others share with you. Everything is managed from Xenia in the sidebar."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Xenia is already set up. Open Xenia in the sidebar."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Xenia",
+        "menu_options": {
+          "connect": "Connect to a share from another home",
+          "alerts": "Alerts"
+        }
+      },
+      "connect": {
+        "title": "Connect to a share from another home",
+        "description": "Paste the link you were sent. What it shares appears here as a device you can use in automations. {why}",
+        "data": {
+          "link": "Share link",
+          "name": "Name for this connection (optional)",
+          "code": "Code (only if the share asks for one)"
+        }
+      },
+      "alerts": {
+        "title": "Alerts",
+        "description": "Xenia tells you when someone uses a shared lock or door, when a co-owner leaves, and when this home could not reach another. Pick the script you already use for alerts (phone, watch, quiet hours) and Xenia runs it with the variables title, message, tag, importance (info, important or critical) and actions. Leave it empty to use Home Assistant notifications. If the script fails, the alert still arrives as a notification.",
+        "data": {
+          "notify_script": "Send Xenia alerts through this script (optional)"
+        }
+      }
+    },
+    "error": {
+      "refused": "Not connected."
+    },
+    "abort": {
+      "connected": "Connected: {title}. It is listed under the Xenia devices.",
+      "saved": "Saved."
+    }
+  },
+  "issues": {
+    "link_ended": {
+      "title": "Shared home connection ended: {name}",
+      "description": "{why} Its devices stay in Home Assistant as unavailable. Disconnect it in the Xenia panel, or ask for a new link."
+    },
+    "restored": {
+      "title": "Restored from {date}: confirm {n} control shares",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Confirm the shares that may control again",
+            "description": "This home was restored from a backup of {date}. Shares changed after that may be wrong; any revoked since then were revoked again. Each share that can control something is paused until you confirm it; view-only shares keep working. Tick each share you still want to be able to control. Leave a share unticked to keep it paused, then turn it off in the Xenia panel if it should be gone.",
+            "data": {
+              "shares": "Shares"
+            }
+          }
+        },
+        "abort": {
+          "not_ready": "Xenia is still starting. Try again in a moment."
+        }
+      }
+    },
+    "record_audio": {
+      "title": "Turn on Record audio on {camera}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Turn on Record audio on {camera}",
+            "description": "Turn on Record audio on {camera} so people on {shares} can hear the doorbell. On Reolink cameras, {switch} also switches the microphone in the live view, so while it is off they see the door but hear nothing. Submit to turn it on now."
+          }
+        }
+      }
+    },
+    "peer_key_changed": {
+      "title": "{name} changed its key",
+      "description": "The home behind {link} replaced its key (a rotation or a recovery kit). Its key events prove the new key belongs to the same home, so the link carries on. If nobody there did this, disconnect the link in the Xenia panel."
+    },
+    "key_rolled_back": {
+      "title": "This home's key was replaced after the backup it was restored from",
+      "description": "The backup from {date} holds a key this home already retired. Open Xenia and use Rotate key now with your newest recovery kit. Until then every share that can control something stays paused."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "link_status": {
+        "name": "Connection",
+        "state": {
+          "connecting": "Connecting",
+          "live": "Connected",
+          "offline": "Offline",
+          "update_needed": "Needs an update",
+          "ended": "Ended"
+        }
+      },
+      "visitor": {
+        "name": "Visitor",
+        "state": {
+          "away": "Away",
+          "on_page": "On the page",
+          "watching": "Watching",
+          "talking": "Talking"
+        }
+      },
+      "visitors": {
+        "name": "Visitors",
+        "state": {
+          "away": "Away",
+          "on_page": "On the page",
+          "watching": "Watching",
+          "talking": "Talking"
+        }
+      }
+    }
+  }
+}

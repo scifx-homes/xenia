@@ -1,0 +1,268 @@
+{
+  "scifx": "0.1",
+  "type": "access.grant",
+  "version": "1.0.0",
+  "id": "scifx://i56xde6mhrzwdfwsdv5a4acsazu45tpx/defs/access.grant@1.0.0",
+  "category": "record",
+  "kind": "entry",
+  "names": {
+    "en": "Grant",
+    "fr": "Autorisation",
+    "he": "הרשאה",
+    "ru": "Разрешение",
+    "ja": "権限付与",
+    "zh": "授权"
+  },
+  "description": "One named holder may do named things to named devices for a named window, issued by one home and signed by it. `the babysitter may turn the hall light on and read the front-door contact, tonight until 23:00` is a grant. So is `my sister's house may read my smoke alarms, indefinitely, revocable`. The holder is a `scifx://` id and the format does not care whether it names a person or another home's automation -- that equivalence is the design, not a convenience.",
+  "not_a_thing": "A grant is an EDGE, like knowledge.claim -- between an issuer, a holder and a set of things. It is deliberately not a field on the device (`who may unlock me`) and not a field on the person (`what may I touch`). Both of those lose the case the product exists for: the same person holding different grants on four houses, and the same house issuing forty grants with different windows. Collapse it onto either end and the window has nowhere to live.",
+  "why_the_holder_is_one_field": {
+    "decided": "2026-09-29",
+    "why": "A babysitter and a sibling's automation are the same object with a different `holder`. Splitting them into `person_grants` and `home_grants` would double every verb table, every revocation path and every audit query, to encode a distinction that changes nothing about what is checked: a signature over a request, against a public key named in the grant. A key does not know whether a hand or a cron job holds it.",
+    "consequence": "`holder.kind` exists (`person` | `home` | `service`) and is DESCRIPTIVE -- it drives what a UI says and nothing that a verifier decides. No code branches on it. If code ever branches on it, the equivalence has been lost and this def is wrong."
+  },
+  "why_a_grant_is_not_a_bearer_token": {
+    "decided": "2026-09-29",
+    "why": "This is the whole revocation answer and it is a reframing, not a mechanism. A bearer token cannot be un-issued because anyone may verify it, so the issuer is not in the loop. A grant is never verified by a third party: it is PRESENTED TO THE HOME THAT ISSUED IT, because that home is the only thing that can actuate the device anyway. The verifier and the issuer are the same machine. So revocation is a local set membership test, instant, offline, with nobody in the middle -- there is no list to publish and no list to fetch.",
+    "cost": "Stated plainly because it is real: a grant cannot be verified by anybody except its issuer. A holder cannot prove to a neighbour that they hold access to a house. If that case is ever wanted it needs short expiry plus reissue, and it will need saying then. Second cost: an issuer that is offline can neither be actuated nor revoke -- but it cannot be actuated either, so the failure is CLOSED, which is the direction a lock should fail in.",
+    "rejected": "A revocation list the holder must fetch. The holder is the adversary in the revocation case; a revoked holder simply does not fetch. It is security theatre and it would have looked like a feature."
+  },
+  "why_possession_is_proved_per_request": {
+    "decided": "2026-09-29",
+    "why": "Presenting the grant proves nothing -- a grant is a public document and anybody who has seen one can copy it. The holder's PUBLIC key is embedded in the grant (`holder.pub`), and the holder proves possession by signing each request: verb, thing, grant id, an ISO timestamp and a fresh nonce. The issuer verifies that signature against the key its own grant names. No directory lookup, no key exchange at call time, nothing in the middle. The grant is the key distribution.",
+    "cost": "A replay cache and a clock. The issuer remembers nonces for the freshness window only, so the memory is bounded by (requests per window), not by history. A holder with a clock more than `freshness_s` out of true is refused, and the refusal names the clock -- because a silent time failure would read as a revocation."
+  },
+  "why_lock_unlock_is_not_light_turn_on": {
+    "decided": "2026-09-29",
+    "why": "Asked directly, and the answer is a consequence class rather than a special case for locks. `lock.lock` is safe -- the worst outcome of an attacker locking your door is inconvenience. `lock.unlock` is not, and neither is `cover.open_cover` on a garage or `alarm_control_panel.alarm_disarm`. The class is a property of the VERB, not of the device: the same deadbolt carries one verb in each class.",
+    "high_consequence_requires": [
+      "A bounded window. `until` may not be absent and may not exceed `max_window_s`. An indefinite grant to unlock a door is not expressible, by construction.",
+      "An explicit use budget. `uses` is a number, or the literal string `unlimited` -- which requires `unlimited_because`, a sentence somebody has to write. The point is not the limit, it is that nobody can grant unlimited unlocking by leaving a field out.",
+      "Delegation forbidden. `delegable` MUST be false. The babysitter cannot pass the front door on, and this is in the schema, not in a paragraph.",
+      "Notification. `notify` must name at least one recipient. Not a security control -- an accountability one, and the format should not let it be forgotten.",
+      "A tighter freshness window on the request signature (30 s against 300 s)."
+    ],
+    "why_preconditions_are_issuer_evaluated": "`requires[]` holds conditions on the ISSUER's own state -- `scifx://<home>/things/front-hall#occupancy is false`. A geofence the HOLDER asserts is worthless: a self-reported position is a number the adversary chooses. A condition the issuer measures with its own sensor is enforceable. So the format has no field for the holder's location, deliberately, and `requires[]` points only at things in the issuer's own record.",
+    "quorum_is_declared_and_enforced": "`quorum: 2` means two distinct valid holder signatures over the SAME nonce. It is checked in code by whatever honours the grant (a schema cannot count signatures), and it is the one high-consequence control that costs the holder a second person rather than costing them a field.",
+    "not_included": "Geofencing on the holder's report; biometric assertions; anything the holder tells the issuer about the holder. None of those are checkable and the format must not carry a field that reads like a control and is not one (a control nothing reads is worse than no control)."
+  },
+  "why_the_audit_trail_is_detectable_not_preventable": {
+    "decided": "2026-09-29",
+    "why": "Asked directly: what stops the home that recorded an actuation from lying about it? Honest answer -- NOTHING, and the format must not imply otherwise. What the design does buy, exactly: (1) each actuation entry carries `prev`, the digest of the entry before it, and the issuer signs each entry, so a past entry cannot be altered or deleted without breaking the chain; (2) the holder is returned a RECEIPT -- the issuer's own signed entry -- and keeps it, so a denial is refutable by a signature the issuer itself made; (3) entries carry a monotonic `seq`, so a holder storing the highest seq it has seen can detect a gap.",
+    "what_remains_possible": "An issuer can withhold an entry from the chain entirely, if nobody who would notice is watching. A single-writer log cannot be made complete by local cryptography; completeness needs a witness, and a witness is a middle. So: tampering is detectable and omission is detectable-by-the-counterparty, and neither is prevented. Those are the words to use.",
+    "rejected": "Calling the chain `tamper-proof`. It is tamper-EVIDENT, and only for entries somebody else holds a copy of."
+  },
+  "consequence": {
+    "note": "THE POLICY FLOOR, and the only copy. A checker READS this block rather than holding a table of its own, and refuses to run if this file is missing rather than fall back to a hardcoded copy that could disagree. A device def may tighten a verb's class; nothing may loosen one.",
+    "default": "high",
+    "why_default_high": "An unclassified verb is treated as dangerous. The alternative default -- treat the unknown as harmless -- means every verb added to Home Assistant before this table is updated is granted with no window, no use budget and delegation allowed. Fail closed. The fix for a burdened read verb is to classify it, which costs one line.",
+    "classes": {
+      "read": {
+        "says": "answers a question with a value -- and the answer cannot be taken back once it has been given",
+        "max_window_s": null,
+        "requires_bounded_window": true,
+        "requires_uses": false,
+        "delegable_allowed": true,
+        "requires_notify": false,
+        "freshness_s": 300,
+        "revocation": "prospective",
+        "indefinite_escape": "indefinite_because"
+      },
+      "low": {
+        "says": "changes the world in a way whose worst case is inconvenience",
+        "max_window_s": null,
+        "requires_bounded_window": true,
+        "requires_uses": false,
+        "delegable_allowed": true,
+        "requires_notify": false,
+        "freshness_s": 300,
+        "revocation": "total",
+        "indefinite_escape": null
+      },
+      "high": {
+        "says": "changes the world in a way whose worst case is a stranger inside the house",
+        "max_window_s": 43200,
+        "requires_bounded_window": true,
+        "requires_uses": true,
+        "delegable_allowed": false,
+        "requires_notify": true,
+        "freshness_s": 30,
+        "revocation": "total",
+        "indefinite_escape": null
+      },
+      "private": {
+        "says": "hands over something that cannot be un-handed -- a picture of a room, a document, a stretch of somebody's history",
+        "max_window_s": 86400,
+        "requires_bounded_window": true,
+        "requires_uses": false,
+        "delegable_allowed": false,
+        "requires_notify": true,
+        "freshness_s": 60,
+        "revocation": "prospective",
+        "indefinite_escape": null
+      }
+    },
+    "verbs": {
+      "state.read": "read",
+      "binary_sensor.read": "read",
+      "sensor.read": "read",
+      "lock.get_state": "read",
+      "light.get_state": "read",
+      "camera.snapshot": "private",
+      "camera.live": "private",
+      "camera.talk": "low",
+      "media_player.announce": "low",
+      "assist_satellite.announce": "low",
+      "light.turn_on": "low",
+      "light.turn_off": "low",
+      "light.toggle": "low",
+      "switch.turn_on": "low",
+      "switch.turn_off": "low",
+      "scene.turn_on": "low",
+      "climate.set_temperature": "low",
+      "media_player.volume_set": "low",
+      "lock.lock": "low",
+      "cover.close_cover": "low",
+      "lock.unlock": "high",
+      "lock.open": "high",
+      "cover.open_cover": "high",
+      "alarm_control_panel.alarm_disarm": "high",
+      "valve.open_valve": "high",
+      "paper.read": "private"
+    },
+    "why_lock_lock_is_low": "Locking a door has no victim. Unlocking one does. Putting both verbs of one device in one class would force either an absurd ceremony around locking up or a dangerous laxity around opening -- and it is the clearest single illustration that the class belongs to the verb.",
+    "verb_grammar": "`<domain>.<service>` -- the Home Assistant service id, unchanged. Not invented here: a lock's `unlock` capability is the service `lock.unlock`. A grant names what a home can actually be asked to do, so the vocabulary is the connector's, not ours. `<domain>.read` is one addition, for the sensor domains that have no service. Three more name what a home does for a holder with no single service behind it: `camera.live` (live video and the camera's own sound, the `watch` level; a disclosure, so `private` like `camera.snapshot`), `camera.talk` (the holder's microphone through the camera's speaker, the `talk` level, which always comes with `camera.live`) and `<domain>.announce` for `media_player` and `assist_satellite` (a short spoken message, the `announce` level; `assist_satellite.announce` is also the Home Assistant service). `low`: they change nothing in the house that stays changed.",
+    "why_read_was_the_loosest_class_and_should_not_have_been": [
+      "An earlier draft made `read` the only class with `requires_bounded_window: false`, and allowed delegation. So the policy would sign an INDEFINITE, DELEGABLE, unlimited, unnotified grant of `camera.snapshot`: a picture of the inside of a house, forever, passable to anyone the holder chooses.",
+      "The reasoning behind the old rule was that a read `changes nothing`, and that is true of the WORLD and false of the owner. The three classes grade a verb by what it does to the house. Reading does nothing to the house and everything to the person who lives in it, and there was no slot for that.",
+      "REVOCATION IS THE ASYMMETRY THAT DECIDES IT. Withdrawing `lock.unlock` is TOTAL: only this home can open its own lock, so when the grant ends the capability ends with it. Withdrawing `camera.snapshot` is PROSPECTIVE: it stops the next picture and does not unsend the last one. The class whose harm is permanent had the fewest obligations, and the class whose harm is reversible had the most. That is backwards, and `revocation` is now a field on every class so the document says which it is.",
+      "`read` now requires a bounded window and forbids delegation -- an indefinite tap on a house is not expressible, and the right to watch somebody's home cannot be passed on by the person they lent it to. It still requires no use budget: counting how many times somebody may look at a value is a strange promise and an easy one to exhaust by accident.",
+      "`private` is new, and exists because a picture is not a value. `camera.snapshot` and `paper.read` disclose something whole rather than answering a question, so they carry a 24-hour ceiling, a notify, and the tightest freshness in the policy. Two independent reviews arrived at this same missing class from different directions -- one from the paper's local-first argument, one from where a household bill should sit -- which is the only reason to believe either.",
+      "WHAT THIS STILL DOES NOT FIX: nothing here un-hands the data. A bounded, non-delegable, notified read grant limits how much is disclosed and to whom; it cannot limit what is done with what was disclosed. That is not a gap in the implementation, it is the shape of the problem, and the honest thing is to say so rather than imply the grant reaches further than it does."
+    ],
+    "how_a_mixed_grant_is_judged": "THE STRICTEST OBLIGATION PER FIELD, across every class present in the grant's verbs -- not the rule of the highest-ranked class. With three classes a single ordering worked because each level's obligations were a superset of the one below. `private` breaks that: it requires a notify that `low` does not, so a grant holding `camera.snapshot` and `light.turn_on` ranked as `low` would silently drop the notify. A checker takes the union; the highest-ranked class is still named, for display only.",
+    "why_an_indefinite_read_is_possible_but_never_the_default": [
+      "A flat ban was the first fix and it was wrong, and the case that proved it is in this repo's own self-test: two houses correlating their smoke alarms -- `if both houses see smoke it is the street, not the toaster`. That grant SHOULD be standing. A safety correlation that quietly expires one evening is worse than no correlation, because nobody notices.",
+      "So an indefinite read is expressible, and it costs a sentence. `indefinite_because` is required on any grant whose window has no end and whose class would otherwise demand one -- exactly the shape `uses` already has, where `unlimited` requires `unlimited_because`. The sentence is the point: it is written by the owner, it is inside the signed document, and it is what a page shows beside the word `forever`. A default nobody chose becomes a decision somebody made and can be read back.",
+      "`private` has NO escape, and that is deliberate. A picture of the inside of a house, or a household document, has no standing-correlation case that justifies never revisiting it. If one appears, it should arrive as an argument and a change to this file, not as a flag somebody sets."
+    ],
+    "where_the_delegation_line_actually_falls": [
+      "The first version of this fix forbade delegation on `read` as well, and a legitimate case in this repo's own self-test showed it was too blunt: a sitter holding `light.turn_on` + `binary_sensor.read` who may hand THE HALL LIGHT to the dog walker. The sub-grant narrows -- `delegate` enforces that -- so the read was never being passed on. A rule forbidding the parent to be delegable at all because it contains a read is punishing the document for a verb the sub-grant does not carry.",
+      "So the line falls between a VALUE and a DISCLOSURE. `read` answers a question -- is the door shut, is the hall light on -- and passing that on is narrowable, recorded in the owner's ledger, and revocable at the root. `private` hands over a thing whole: a picture, a document, a stretch of history. That must not be passed on by the person it was lent to, and `private.delegable_allowed` is false.",
+      "The obligation that DOES apply to every read is the bounded window. An indefinite tap is the harm; a narrowed, recorded hand-on is not."
+    ]
+  },
+  "fields": {
+    "id": {
+      "required": true,
+      "type": "string",
+      "note": "the grant's own identity, `scifx://<issuer>/grants/<id>`. The last segment is the grant id used everywhere else."
+    },
+    "issuer": {
+      "required": true,
+      "type": "string",
+      "note": "scifx:// id of the HOME that issued it. Always a home, never a person: a person does not hold devices, and the issuer is whoever can actuate. This is also the authority whose keyring verifies `signature`."
+    },
+    "holder": {
+      "required": true,
+      "type": "object",
+      "note": "ONE field for a person and for another home. `id` identifies them; `pub` is the base64url Ed25519 public key that must sign every request; `kind` is descriptive only. `pub` being IN the grant is what removes the directory lookup -- see why_possession_is_proved_per_request.",
+      "members": {
+        "id": "required. scifx:// id of the person or the home.",
+        "pub": "required. base64url, unpadded, 32 raw bytes. The key that proves possession.",
+        "kind": "required. person | home | service. Descriptive. No verifier branches on it.",
+        "says": "optional. Who this is, in words, for the owner's own list. Fictional names only in any published example (house rule 4)."
+      }
+    },
+    "things": {
+      "required": true,
+      "type": "array",
+      "note": "scifx:// id of each device. These are Home Assistant entities in the issuer's own record -- an identity, not an entity_id, so the grant survives the entity being renamed. A grant with an empty `things` grants nothing and is invalid rather than harmless."
+    },
+    "verbs": {
+      "required": true,
+      "type": "array",
+      "note": "`<domain>.<service>` from `consequence.verbs`. Every verb is checked against every thing: the grant does not express `unlock A but only read B`. That is TWO grants, deliberately -- a per-thing verb matrix is where an access model becomes unreadable, and unreadable access is the thing this product is replacing."
+    },
+    "window": {
+      "required": true,
+      "type": "object",
+      "note": "{ from, until } ISO-8601. `until` may be null ONLY when every verb is class `read`; anything that changes the world is bounded, and a high-consequence verb is additionally bounded by `max_window_s`.",
+      "members": {
+        "from": "required, ISO-8601",
+        "until": "required key; null means indefinite and is legal for read-only grants"
+      }
+    },
+    "uses": {
+      "type": [
+        "integer",
+        "string"
+      ],
+      "note": "a remaining count, or the literal `unlimited`. REQUIRED for any high-consequence verb. `unlimited` requires `unlimited_because`."
+    },
+    "unlimited_because": {
+      "type": "string",
+      "note": "required when `uses` is `unlimited`. Same idea as needs.why_impossible and binds.absent_because: an absence that matters must be a written sentence, not a missing key."
+    },
+    "delegable": {
+      "required": true,
+      "type": "boolean",
+      "note": "May the holder issue a sub-grant? IN THE SCHEMA, not in prose, because the brief asked for an answer rather than a discussion. MUST be false if any verb is high-consequence. Default false: a grant that does not say is not delegable."
+    },
+    "delegation": {
+      "type": "object",
+      "note": "present only on a sub-grant. `parent` is the parent grant's id, `parent_sig` the sha256 of its signature value, `depth` the hop count. A sub-grant's verbs MUST be a subset of its parent's, its `things` a subset, and its `until` no later than the parent's -- monotonically narrowing, checked at every hop. `max_depth` is 1 unless the parent says otherwise, so 'the babysitter's friend's friend' is not reachable by default."
+    },
+    "requires": {
+      "type": "array",
+      "note": "preconditions evaluated against the ISSUER's own state at actuation time. Each entry { id, prop, is }. See why_preconditions_are_issuer_evaluated -- nothing here may reference anything the holder reports."
+    },
+    "quorum": {
+      "type": "integer",
+      "note": "how many distinct valid holder signatures over one nonce are needed. Default 1. Above 1, the other signers must each hold a grant covering the same verb and thing."
+    },
+    "notify": {
+      "type": "array",
+      "note": "a scifx:// id or a channel id to inform on every actuation. Required for high-consequence verbs. Accountability, not access control, and labelled as such so nobody mistakes it for one."
+    },
+    "reason": {
+      "required": true,
+      "type": "string",
+      "note": "why this grant exists, in one sentence, written by the person issuing it. It is what makes a list of forty grants auditable by a human six months later. An access list nobody can read is how all-or-nothing sharing wins by default."
+    },
+    "issued_at": {
+      "required": true,
+      "type": "string",
+      "note": "ISO-8601. When the issuer signed it. Distinct from window.from -- a grant may be written on Monday for Friday."
+    },
+    "signature": {
+      "required": true,
+      "type": "object",
+      "note": "OPAQUE to any consumer that is not verifying it. Never parsed client-side.",
+      "members": {
+        "alg": "`ed25519`. The only value. A field rather than an assumption so a second algorithm is a version bump and not a guess.",
+        "kid": "the issuer key id -- first 16 hex of sha256 over the raw 32 public-key bytes. DERIVED, so a kid cannot disagree with its key.",
+        "value": "base64url, unpadded, 64 raw signature bytes.",
+        "over": "`scifx/grant/1` -- the domain-separated context, written down so a reader can reproduce the signing input.",
+        "at": "ISO-8601, when signed."
+      }
+    },
+    "revoked": {
+      "type": "object",
+      "note": "issuer-local. { at, by, why }. Present on the ISSUER's copy; a holder's copy of a revoked grant naturally does not carry it, which is exactly why revocation is a check the issuer performs and never a claim the document makes."
+    }
+  },
+  "constraints": [
+    "`things` non-empty and `verbs` non-empty. An empty grant is invalid, not harmless.",
+    "Every verb resolves to a class via `consequence.verbs`, else `consequence.default` (high).",
+    "Any high-consequence verb => `window.until` is a real timestamp, `until - from <= max_window_s`, `uses` present, `delegable` false, `notify` non-empty.",
+    "`uses` == `unlimited` => `unlimited_because` present.",
+    "`delegation` present => verbs subset of parent, things subset of parent, `window.until` <= parent's, depth <= parent's max_depth.",
+    "`quorum` >= 1.",
+    "`signature.alg` == `ed25519`; `signature.kid` MUST equal the derived id of the key that verifies it.",
+    "`holder.pub` decodes to exactly 32 bytes; `signature.value` to exactly 64."
+  ],
+  "enforced_by": "Code, not this document: an application that signs or honours grants enforces these rules itself. Xenia checks the grants it writes itself (tools/check_scifx.py: schema and signatures), and the format's public checker (`scifx check`) validates the home's manifest.",
+  "created": "2026-09-29",
+  "author": "SciFX",
+  "registry_entry": true
+}

@@ -1,0 +1,4 @@
+# Store and check out text files with LF line endings on every platform,
+# so the signed sha256 fingerprints match after a clone on Windows too.
+* text=auto eol=lf
+*.png binary

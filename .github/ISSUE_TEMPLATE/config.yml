@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A question, or how to do something
+    url: https://github.com/scifx-homes/xenia/discussions
+    about: Ask in Discussions. Others may have the same question.
+  - name: A security problem
+    url: https://github.com/scifx-homes/xenia/security/advisories/new
+    about: Report it privately. Please don't open a public issue.

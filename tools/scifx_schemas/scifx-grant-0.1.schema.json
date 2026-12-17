@@ -1,0 +1,346 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scifx.com/schemas/scifx-grant-0.1.schema.json",
+  "title": "A grants file: signed permissions, format 0.1",
+  "description": "A GRANTS FILE: one issuer's own copy of every grant it has written, revoked ones included. A grant says that one named holder may do named things to named things for a named window, and it is signed by the issuer. The definition it is written against is scifx://i56xde6mhrzwdfwsdv5a4acsazu45tpx/defs/access.grant@1.0.0.\n\nWhat this schema CANNOT express is listed in x-scifx:not_in_schema. Those rules are real and must be enforced in code by whatever signs or honours a grant. A validator PASS on a grants file is necessary and not sufficient, and no surface may present it as sufficient.",
+  "type": "object",
+  "required": [
+    "scifx",
+    "record",
+    "id",
+    "grants"
+  ],
+  "properties": {
+    "scifx": {
+      "const": "0.1"
+    },
+    "record": {
+      "const": "grants"
+    },
+    "id": {
+      "$ref": "#/$defs/reference"
+    },
+    "profile": {
+      "const": "scifx://i56xde6mhrzwdfwsdv5a4acsazu45tpx/defs/access.grant@1.0.0",
+      "description": "the file names the definition it is written against, so a consumer can tell this grant shape from a later one without guessing from its contents. A version bump is visible; a silent shape change is not."
+    },
+    "note": {
+      "type": "string"
+    },
+    "why": {
+      "type": "string"
+    },
+    "of": {
+      "$ref": "#/$defs/reference"
+    },
+    "grants": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/grant"
+      },
+      "description": "The issuer's own copy of every grant it has written, revoked ones included. A revoked grant is KEPT: deleting it loses the reason the next person should not reissue it."
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "reference": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^scifx://[a-z2-7]{32}(/[^\\s#]*)?(#[^\\s]+)?$"
+        },
+        {
+          "type": "string",
+          "pattern": "^scifx:/[^\\s]*$"
+        }
+      ],
+      "description": "a scifx identifier, absolute (scifx://<authority>/<path>) or authority-relative (scifx:/<path>). The same patterns as scifx-0.1.schema.json, restated so this schema validates standalone."
+    },
+    "iso": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "description": "ISO-8601 with an EXPLICIT offset or Z. A naive timestamp in an access window is the midnight bug wearing a worse hat: a grant that expires at 23:00 in an unstated zone expires at a different real moment for the issuer and the holder, and the one who is wrong is refused with no way to tell why. The offset is required."
+    },
+    "b64u32": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "description": "32 raw bytes, base64url, unpadded. Length-pinned so a truncated key is a validation failure and not a verification failure much later."
+    },
+    "b64u64": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{86}$",
+      "description": "64 raw bytes, base64url, unpadded. An Ed25519 signature."
+    },
+    "verb": {
+      "type": "string",
+      "pattern": "^[a-z_]+\\.[a-z_]+$",
+      "description": "`<domain>.<action>`: an action named the way the system that carries it out names it (`lock.unlock`, `light.turn_on`), or `<domain>.read` where there is no action. NOT an enum here on purpose: an unknown verb must reach the code that honours the grant, which treats it as the most dangerous class and fails closed. An enum would reject it at the door, which reads safer and is worse: it would push authors to omit the verb rather than classify it."
+    },
+    "grant": {
+      "type": "object",
+      "required": [
+        "id",
+        "issuer",
+        "holder",
+        "things",
+        "verbs",
+        "window",
+        "delegable",
+        "reason",
+        "issued_at",
+        "signature"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/reference",
+          "description": "the grant's own identity, scifx://<issuer>/grants/<id>"
+        },
+        "issuer": {
+          "$ref": "#/$defs/reference",
+          "description": "the authority that issued it, and whose key in force signs it. The issuer is whoever can carry out the verbs."
+        },
+        "holder": {
+          "type": "object",
+          "required": [
+            "id",
+            "pub",
+            "kind"
+          ],
+          "description": "ONE shape for a person and for another system's automation. That equivalence is the design: what is checked is a signature against `pub`, whoever holds the key.",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/reference"
+            },
+            "pub": {
+              "$ref": "#/$defs/b64u32",
+              "description": "the key that must sign every request. Carried IN the grant, which is what removes the directory lookup at call time."
+            },
+            "kind": {
+              "enum": [
+                "person",
+                "home",
+                "service"
+              ],
+              "description": "DESCRIPTIVE. No verifier branches on it."
+            },
+            "says": {
+              "type": "string",
+              "description": "who this is, in words."
+            }
+          },
+          "additionalProperties": true
+        },
+        "things": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/reference"
+          },
+          "description": "the things BY IDENTITY, so the grant survives a rename in whatever system actuates them. minItems 1: an empty grant is invalid rather than harmless."
+        },
+        "verbs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/verb"
+          },
+          "description": "Every verb applies to every thing. `unlock A but only read B` is TWO grants, deliberately -- a per-thing verb matrix is where an access model stops being readable, and unreadable access is what all-or-nothing sharing wins against."
+        },
+        "window": {
+          "type": "object",
+          "required": [
+            "from",
+            "until"
+          ],
+          "additionalProperties": false,
+          "description": "`until` is a REQUIRED KEY whose value may be null. null means indefinite and is legal only when every verb is class read -- a rule this schema cannot express and code enforces.",
+          "properties": {
+            "from": {
+              "$ref": "#/$defs/iso"
+            },
+            "until": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/iso"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "uses": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "const": "unlimited"
+            }
+          ],
+          "description": "a remaining count, or the literal `unlimited`. Required by code for any high-consequence verb."
+        },
+        "unlimited_because": {
+          "type": "string",
+          "minLength": 1,
+          "description": "required when uses is `unlimited`. An absence that matters is a written sentence, not a missing key."
+        },
+        "delegable": {
+          "type": "boolean",
+          "description": "ANSWERED IN THE SCHEMA, as asked. Required, so a grant cannot be silent about it; code forces false for any high-consequence verb. There is no `delegable: maybe`."
+        },
+        "delegation": {
+          "type": "object",
+          "required": [
+            "parent",
+            "parent_sig",
+            "depth"
+          ],
+          "description": "present only on a sub-grant. Narrowing is monotonic and checked at every hop.",
+          "properties": {
+            "parent": {
+              "$ref": "#/$defs/reference"
+            },
+            "parent_sig": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "sha256 of the parent's signature.value. Binds the sub-grant to one exact parent document, so re-signing the parent invalidates every child."
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_depth": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "how much further this may be passed on. Default 1, so 'the babysitter's friend's friend' is unreachable unless somebody wrote a number."
+            }
+          },
+          "additionalProperties": true
+        },
+        "requires": {
+          "type": "array",
+          "description": "preconditions on the ISSUER's OWN state, evaluated at actuation. A condition the holder asserts is worthless -- a self-reported position is a number the adversary chooses -- so there is deliberately no field for anything the holder reports.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "prop",
+              "is"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/reference",
+                "description": "must be a thing in the ISSUER's own record. Code checks the authority; this schema cannot."
+              },
+              "prop": {
+                "type": "string"
+              },
+              "is": {
+                "description": "the required value. Any JSON type; compared by equality."
+              },
+              "says": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "quorum": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1,
+          "description": "distinct valid holder signatures over ONE nonce. Above 1, each other signer must hold a grant covering the same verb and thing."
+        },
+        "notify": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "who is told on every actuation. Required for high-consequence verbs. ACCOUNTABILITY, not access control, and labelled so nobody mistakes it for one."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "why this grant exists, in one sentence, written by whoever issued it. It is what makes forty grants auditable by a human six months later."
+        },
+        "issued_at": {
+          "$ref": "#/$defs/iso"
+        },
+        "signature": {
+          "type": "object",
+          "required": [
+            "alg",
+            "kid",
+            "value",
+            "over",
+            "at"
+          ],
+          "additionalProperties": false,
+          "description": "OPAQUE to any consumer that is not verifying it. Never parsed client-side.",
+          "properties": {
+            "alg": {
+              "const": "ed25519"
+            },
+            "kid": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$",
+              "description": "DERIVED from the public key, and rechecked by the verifier: a good signature under a mismatched kid is still refused."
+            },
+            "value": {
+              "$ref": "#/$defs/b64u64"
+            },
+            "over": {
+              "const": "scifx/grant/1",
+              "description": "the domain-separated context, written down so a reader can reproduce the signing input rather than reverse-engineer it."
+            },
+            "at": {
+              "$ref": "#/$defs/iso"
+            }
+          }
+        },
+        "revoked": {
+          "type": "object",
+          "required": [
+            "at",
+            "why"
+          ],
+          "description": "ISSUER-LOCAL. It is on the issuer's copy and not on the holder's, which is the whole revocation model in one field: revocation is a check the issuer performs against its own store, never a claim the travelling document makes.",
+          "properties": {
+            "at": {
+              "$ref": "#/$defs/iso"
+            },
+            "by": {
+              "type": "string"
+            },
+            "why": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "x-scifx:not_in_schema": {
+    "note": "Real rules this schema CANNOT express. Each must be enforced in code by whatever signs or honours a grant. Listed because a reader who sees a schema assumes it is the whole rulebook, and for a grant that assumption is a security hole. A validator PASS here is necessary, never sufficient.",
+    "rules": [
+      "A verb's consequence class -- the table lives in the definition and is read at runtime. JSON Schema cannot look a value up in another document.",
+      "high-consequence => window.until non-null, (until - from) <= max_window_s, uses present, delegable false, notify non-empty. Conditional on a LOOKUP, so not expressible.",
+      "window.until null is legal only when every verb is class read.",
+      "uses == 'unlimited' => unlimited_because present. Expressible as a dependentSchema and deliberately left to code so there is ONE place a reader checks for grant rules rather than two.",
+      "A sub-grant's verbs/things are subsets of its parent's and its until is no later. Cross-document.",
+      "signature.kid equals the derived id of the key that verified it.",
+      "requires[].id must belong to the issuer's own authority.",
+      "The signature itself. A schema can check that 86 base64url characters are present. It cannot check that they mean anything, and a grant that validates is not a grant that verifies."
+    ]
+  },
+  "x-scifx:paired_with": {
+    "def": "scifx://i56xde6mhrzwdfwsdv5a4acsazu45tpx/defs/access.grant@1.0.0",
+    "why": "The definition carries the reasoning and the consequence table that classifies verbs; this schema carries the machine-checkable shape. Every field the definition declares exists here, and every field it marks required is required here."
+  }
+}

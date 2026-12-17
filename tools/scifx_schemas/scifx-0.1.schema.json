@@ -1,0 +1,235 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scifx.com/schemas/scifx-0.1.schema.json",
+  "title": "A .scifx record, format 0.1",
+  "description": "One record about one physical thing. `scifx` is the format version and the only version label. What is said about the thing sits under four words: identity (what it is), description (what it is like), permissions (who may do what) and history (what happened). None is required. A member of one of the four words whose value carries `ref` is a slot reference (SPEC section 4). `seal` is the record's own fingerprint (SPEC section 2.1).",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^scifx://[a-z2-7]{32}(/[^\\s#]*)?(#[^\\s]+)?$",
+      "description": "An absolute identifier, scifx://<authority>/<path>[#<fragment>]. The authority is 32 characters derived from the issuer's first public key (SPEC section 5)."
+    },
+    "reference": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/id"
+        },
+        {
+          "type": "string",
+          "pattern": "^scifx:/[^\\s]*$"
+        }
+      ],
+      "description": "An identifier, absolute (scifx://<authority>/<path>) or authority-relative (scifx:/<path>, the authority taken from the record it appears in)."
+    },
+    "definition": {
+      "type": "string",
+      "pattern": "^scifx://[a-z2-7]{32}/defs/[^\\s/#@]+@[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "A definition id, scifx://<authority>/defs/<name>@<major>.<minor>.<patch>. The defs/ segment marks a definition; an instance never has it."
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*:[^\\s]+$",
+      "description": "A fingerprint that names its algorithm: `sha256:<64 lowercase hex>`. A reader that meets an algorithm it does not know keeps the value and reports it unchecked (SPEC section 3.3)."
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
+      "description": "ISO-8601, UTC, with a literal Z."
+    },
+    "ref": {
+      "type": "object",
+      "description": "A reference to a record or file that lives on its own. Carries ONLY facts about the reference itself, never a summary of the target's content. A count or a 'latest' field would go stale silently and nothing would fail; a fingerprint goes stale loudly, because recomputing it shows the mismatch. Hints that a UI needs before fetching go under x-scifx:hint, which is kept and never normative.",
+      "required": [
+        "ref",
+        "hash",
+        "hash_of"
+      ],
+      "properties": {
+        "ref": {
+          "$ref": "#/$defs/reference"
+        },
+        "at": {
+          "type": "string",
+          "description": "path to the target file, relative to this record. MUST NOT escape the record's folder."
+        },
+        "hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "hash_of": {
+          "enum": [
+            "canonical",
+            "bytes"
+          ],
+          "description": "canonical = the target is JSON, hashed in canonical form, so reformatting does not break the check. bytes = any other file (a PDF, an image), hashed as stored."
+        },
+        "kind": {
+          "enum": [
+            "declared",
+            "derived",
+            "measured",
+            "witnessed"
+          ],
+          "description": "how the CONTRIBUTOR knows. A property of the reference, not of the target."
+        },
+        "overrides": {
+          "type": "object",
+          "description": "deep-merged over the resolved target; arrays replaced"
+        }
+      },
+      "additionalProperties": true
+    },
+    "slot": {
+      "description": "Any member of the four words may hold its content inline, or a reference (an object carrying `ref`).",
+      "if": {
+        "type": "object",
+        "required": [
+          "ref"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/ref"
+      }
+    },
+    "word": {
+      "type": "object",
+      "description": "One of the four words. Its content inline, or the whole of it as a reference.",
+      "if": {
+        "required": [
+          "ref"
+        ]
+      },
+      "then": {
+        "$ref": "#/$defs/ref"
+      },
+      "else": {
+        "additionalProperties": {
+          "$ref": "#/$defs/slot"
+        }
+      }
+    },
+    "projection": {
+      "type": "object",
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "hash": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/hash"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "null while the file is pending"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "built",
+            "pending"
+          ]
+        },
+        "animated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "projections": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/projection"
+      }
+    }
+  },
+  "type": "object",
+  "required": [
+    "scifx"
+  ],
+  "properties": {
+    "scifx": {
+      "const": "0.1",
+      "description": "The format version. The only version label a record carries."
+    },
+    "id": {
+      "$ref": "#/$defs/id"
+    },
+    "name": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "description": "At the root only: what sort of record this is. Free text."
+    },
+    "profile": {
+      "$ref": "#/$defs/definition",
+      "description": "A profile is a definition: the record says which one it is written against."
+    },
+    "def": {
+      "$ref": "#/$defs/definition",
+      "description": "The definition this thing is an instance of."
+    },
+    "owner": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "created": {
+      "type": "string"
+    },
+    "identity": {
+      "$ref": "#/$defs/word",
+      "description": "What it is: its keys, its other names, where it is."
+    },
+    "description": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/word"
+        },
+        {
+          "properties": {
+            "projections": {
+              "$ref": "#/$defs/projections"
+            }
+          }
+        }
+      ],
+      "description": "What it is like: facts, documents, materials, the files made from it (projections), live state."
+    },
+    "permissions": {
+      "$ref": "#/$defs/word",
+      "description": "Who may do what: grants inline, or a reference to a grants file."
+    },
+    "history": {
+      "$ref": "#/$defs/word",
+      "description": "What happened: ledgers and streams, provenance."
+    },
+    "seal": {
+      "type": "object",
+      "required": [
+        "hash",
+        "at"
+      ],
+      "properties": {
+        "hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The record's fingerprint: take `seal` out, hash the canonical form of what is left, put the seal back. `by` and `sig` are kept for 0.2."
+    }
+  },
+  "patternProperties": {
+    "^x-": {}
+  },
+  "additionalProperties": false
+}

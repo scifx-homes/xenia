@@ -1,0 +1,108 @@
+# Every file of Xenia belongs to exactly ONE component. `python tools/check_components.py`
+# holds the rules:
+#   - every file in the repository is claimed by exactly one component;
+#   - shipped code never imports from a component that has not shipped.
+# Every component listed here has shipped.
+
+[component.repo]
+status = "shipped"
+what = "The repository itself: licence and notice, security policy, readme, changelog, HACS + CI."
+paths = [".github/**", ".gitignore", ".gitattributes", "LICENSE", "NOTICE", "SECURITY.md", "README.md", "CHANGELOG.md",
+         "hacs.json", "docs/GUIDE.md", "docs/PROTECTION.md", "docs/images/**", "components.toml", "tools/check_components.py",
+         "docs/EVENTS.md", "blueprints/**"]
+
+[component.base]
+status = "shipped"
+what = "The integration's frame: setup, config flow, constants, strings, where alerts go."
+paths = ["custom_components/xenia/__init__.py", "custom_components/xenia/const.py",
+         "custom_components/xenia/alerts.py",
+         "custom_components/xenia/config_flow.py", "custom_components/xenia/manifest.json",
+         "custom_components/xenia/strings.json", "custom_components/xenia/translations/**",
+         "custom_components/xenia/brand/**"]
+
+[component.format]
+status = "shipped"
+what = ".scifx on disk: home.scifx (identity with the key-derived authority, description, permissions, history, seal), records, schemas, signed answers about its scifx ids."
+paths = ["custom_components/xenia/identity.py", "custom_components/xenia/scifx_home.py",
+         "custom_components/xenia/scifx_ha.py", "custom_components/xenia/proof.py",
+         "tools/scifx_schemas/**", "tools/check_scifx.py", "tools/check_proof.py"]
+
+[component.grant]
+status = "shipped"
+what = "Signed grants and the pure rules: scopes, limits, windows, opens_on, presence, stats."
+paths = ["custom_components/xenia/grant.py", "tools/check_grant.py"]
+
+[component.share]
+status = "shipped"
+what = "The owner's side: shares on disk, the access ledger, websocket + HTTP routes, panel, share page."
+paths = ["custom_components/xenia/store.py", "custom_components/xenia/ws.py",
+         "custom_components/xenia/recovery.py", "custom_components/xenia/guard.py",
+         "custom_components/xenia/repairs.py", "custom_components/xenia/backup.py",
+         "tools/check_recovery.py",
+         "custom_components/xenia/http.py", "custom_components/xenia/logbook.py",
+         "custom_components/xenia/controls.py", "tools/check_controls.py",
+         "custom_components/xenia/www/panel.js", "custom_components/xenia/www/share.*",
+         "tools/check_panel_msgs.py",
+         "custom_components/xenia/visitors.py", "tools/check_visitors.py", "tools/e2e_visitors.py"]
+
+# intercom-seam: the intercom as its own component. Its docs sections live in docs/GUIDE.md and
+# docs/PROTECTION.md, claimed by repo.
+[component.intercom]
+status = "shipped"
+what = "Live video, talking back and the doorbell through a share: signalling and permission; talk to Reolink cameras (also behind an NVR) over the Reolink integration's own connection; a repair when a shared Reolink camera's Record audio is off."
+paths = ["custom_components/xenia/intercom.py", "custom_components/xenia/www/intercom.js",
+         "custom_components/xenia/reolink_talk.py", "custom_components/xenia/www/intercom-mic.js",
+         "tools/check_intercom.py", "tools/reolink_checks.py", "tools/e2e_intercom.py", "tools/e2e_intercom_page.py",
+         "custom_components/xenia/record_audio.py", "tools/check_record_audio.py", "tools/e2e_record_audio.py"]
+
+[component.push]
+status = "shipped"
+what = "Notifications to phones that hold a share: the doorbell, the owner's alerts, the end of access (web push)."
+paths = ["custom_components/xenia/push.py", "custom_components/xenia/www/push.js",
+         "custom_components/xenia/www/push_panel.js", "custom_components/xenia/www/sw.js",
+         "tools/check_push.py", "tools/e2e_push.py", "tools/e2e_push_page.py"]
+
+# announce-seam: speaking to the house as its own component. Its docs sections live in
+# docs/GUIDE.md and docs/PROTECTION.md, claimed above.
+[component.announce]
+status = "shipped"
+what = "Spoken messages from a share to the home's speakers: typed text or a voice message, one way."
+paths = ["custom_components/xenia/announce.py", "custom_components/xenia/www/announce.js",
+         "tools/check_announce.py", "tools/e2e_announce.py", "tools/e2e_announce_page.py"]
+
+[component.activity]
+status = "shipped"
+what = "The Activity tab's server: one vocabulary of history kinds, paging, filters, the chain check, needs attention, CSV, keeping activity."
+paths = ["custom_components/xenia/activity.py", "custom_components/xenia/activity_ha.py", "tools/check_activity.py"]
+
+[component.views]
+status = "shipped"
+what = "A share drawn from a real dashboard view, read live each time."
+paths = ["custom_components/xenia/dashboard.py", "custom_components/xenia/dashboards.py",
+         "custom_components/xenia/view.py", "custom_components/xenia/live.py",
+         "custom_components/xenia/www/strategy.js",
+         "tools/check_view.py", "tools/check_live.py", "tools/check_strategy.mjs"]
+
+[component.history]
+status = "shipped"
+what = "The one door to HA's recorder: a share's history and hourly summaries."
+paths = ["custom_components/xenia/past.py"]
+
+[component.link]
+status = "shipped"
+what = "Home to home: a linked home's devices as entities, pinned to the other home's key."
+paths = ["custom_components/xenia/link.py", "custom_components/xenia/connect.py", "tools/check_link.py",
+         "custom_components/xenia/entity.py", "custom_components/xenia/binary_sensor.py",
+         "custom_components/xenia/button.py", "custom_components/xenia/climate.py",
+         "custom_components/xenia/cover.py", "custom_components/xenia/fan.py",
+         "custom_components/xenia/light.py", "custom_components/xenia/lock.py",
+         "custom_components/xenia/number.py", "custom_components/xenia/select.py",
+         "custom_components/xenia/sensor.py", "custom_components/xenia/switch.py",
+         "custom_components/xenia/alarm_control_panel.py", "custom_components/xenia/media_player.py",
+         "custom_components/xenia/scene.py", "custom_components/xenia/event.py"]
+
+[component.tests]
+status = "shipped"
+what = "End-to-end runs on two dev homes, and the two-house test over a cable that can be cut."
+paths = ["tools/e2e_xenia.py", "tools/e2e_two_house.py",
+         "tools/check_blueprints.py"]

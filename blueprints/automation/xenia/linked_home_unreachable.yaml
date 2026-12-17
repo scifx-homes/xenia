@@ -1,0 +1,43 @@
+blueprint:
+  name: "Xenia: a linked home could not be reached"
+  description: >-
+    In the home that receives: do something when a linked device was asked to act while the
+    other home could not be reached. Nothing was done there, and nothing is queued.
+    Available to the action: home, device, action, by and message.
+  domain: automation
+  input:
+    only_automations:
+      name: Only when no one was there to see it
+      description: >-
+        On: only when an automation or a script asked (a person pressing it already sees the error).
+      default: true
+      selector:
+        boolean: {}
+    alert_action:
+      name: Then
+      description: "What to do, e.g. notify a phone with message: {{ message }}"
+      selector:
+        action: {}
+
+mode: queued
+max: 20
+
+variables:
+  only_automations: !input only_automations
+  home: "{{ trigger.event.data.home }}"
+  device: "{{ state_attr(trigger.event.data.entity_id, 'friendly_name') or trigger.event.data.entity_id }}"
+  action: "{{ trigger.event.data.action }}"
+  by: "{{ trigger.event.data.by or '' }}"
+  message: "{{ action }} on {{ device }} was not done: {{ home }} could not be reached."
+
+triggers:
+  - trigger: event
+    event_type: xenia_link_unreachable
+
+conditions:
+  - condition: template
+    value_template: "{{ not only_automations or by == '' }}"
+
+actions:
+  - choose: []
+    default: !input alert_action

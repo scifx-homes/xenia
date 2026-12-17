@@ -1,0 +1,643 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scifx.homes/schemas/home-memory-1.0.schema.json",
+  "title": "Xenia home.memory record, scifx 0.1, home.memory@1.0.0",
+  "description": "The rulebook for a HOME MEMORY RECORD -- home.memory.json. One home, under one id, holding what it IS (`structure`), what it WAS (`ledger`) and nothing about what it IS DOING, because the present is replayed from the ledger and is never a field.\n\nA scifx 0.1 record: `scifx` is the format version, `id` the home's identifier, `profile` the definition it is written against.\n\nTwo documents describe one shape: this schema and defs/home.memory.json (the registry def, which carries the reasoning). Two documents describing one shape WILL drift -- access.grant is compared against its schema for exactly that reason. NOTHING compares this pair yet. Until something does, a disagreement between them is undetected.\n\nWhat this schema CANNOT express is listed in x-scifx:not_in_schema, and the first item is the big one: append-only is a statement about two reads of one file, and no schema validates two documents. A PASS here is necessary and never sufficient, and no surface may present it as sufficient.",
+  "type": "object",
+  "required": [
+    "scifx",
+    "record",
+    "id",
+    "updated",
+    "structure",
+    "ledger"
+  ],
+  "properties": {
+    "scifx": {
+      "const": "0.1",
+      "description": "The format version. NOT this record type's own version -- that is in `profile`."
+    },
+    "record": {
+      "const": "home.memory"
+    },
+    "id": {
+      "$ref": "#/$defs/home_id"
+    },
+    "profile": {
+      "const": "scifx://4bxbqupctl3duv55sopr6wgqlqoubwn3/defs/home.memory@1.0.0",
+      "description": "The definition the file is written against, so a consumer can tell a home.memory@1.0.0 file from a later one without guessing from its contents. A version bump is visible; a silent shape change is not."
+    },
+    "updated": {
+      "$ref": "#/$defs/iso",
+      "description": "The WRITE time. NOT the head entry's `at`, which is the OBSERVATION time. They differ whenever a connector reports a value it read two seconds ago, and they are two different facts -- the same distinction access.grant draws between issued_at and window.from. Do not `fix` one to equal the other."
+    },
+    "note": {
+      "type": "string",
+      "description": "the EXAMPLE / SPECIMEN notice, when the record is one. One notice per file, at the top, so individual entries read as ordinary data."
+    },
+    "why": {
+      "type": "string",
+      "description": "why this record exists at all, for a cold reader"
+    },
+    "of": {
+      "$ref": "#/$defs/id"
+    },
+    "structure": {
+      "$ref": "#/$defs/structure"
+    },
+    "ledger": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/entry"
+      },
+      "description": "Append-only, dense, 1-based. minItems 1: a home.memory with an empty ledger has no beginning, and `open_home()` writes the `opened` entry that is it. The density of `n` and the immutability of an existing entry are NOT checked here -- see x-scifx:not_in_schema."
+    }
+  },
+  "additionalProperties": true,
+  "not": {
+    "anyOf": [
+      {
+        "required": [
+          "present"
+        ]
+      },
+      {
+        "required": [
+          "state"
+        ]
+      },
+      {
+        "required": [
+          "states"
+        ]
+      },
+      {
+        "required": [
+          "current"
+        ]
+      },
+      {
+        "required": [
+          "now"
+        ]
+      },
+      {
+        "required": [
+          "known"
+        ]
+      },
+      {
+        "required": [
+          "snapshot"
+        ]
+      },
+      {
+        "required": [
+          "live"
+        ]
+      }
+    ],
+    "description": "NO STORED PRESENT STATE. The present is the result of replaying the ledger; storing it creates a second carrier for one fact, and two carriers of one fact agree on the day they are written and drift after. The keys are forbidden BY NAME because a rule stated only in prose holds until somebody adds a convenience field on a busy afternoon."
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^scifx:/[^\\s]*$",
+      "description": "A scifx identifier: absolute scifx://<authority>/<path>, or authority-relative scifx:/<path>. The same as record-1.1.schema.json $defs/id, restated so this schema validates standalone."
+    },
+    "home_id": {
+      "type": "string",
+      "pattern": "^scifx://[a-z2-7]{32}/homes/[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+      "description": "The home's own identifier, scifx://<authority>/homes/<id>, the authority being the 32 characters its first key derives. A home is an instance, so it carries no version: the definition's version is in `profile`."
+    },
+    "slug": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+      "description": "An id that is also a path segment or a key. No dot and no slash, so it cannot escape a directory or be mistaken for a nested path."
+    },
+    "iso": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "ISO 8601, literal Z, seconds resolution, exactly. NO offsets and NO fractional seconds -- narrower than scifx-grant-0.1.schema.json $defs/iso, deliberately. A ledger is sorted, and with Z-only seconds-resolution timestamps lexicographic string order IS chronological order. Allow an offset and a plain sort silently reorders the history; a grant may carry an offset because a grant is read one at a time and a ledger is not. A naive timestamp is refused for the reason the grant schema gives: an unstated zone is the midnight bug wearing a worse hat."
+    },
+    "vec3": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "structure": {
+      "type": "object",
+      "required": [
+        "rev",
+        "at",
+        "source",
+        "floors",
+        "rooms",
+        "things"
+      ],
+      "description": "WHAT IT IS. A cached head. It is STORED, where the present state is forbidden, and the rule that decides both is one line: a fact is stored only if it cannot be replayed. `structure` ledger entries record THAT the structure changed and summarise how; diff_structure's output is not invertible, so the structure cannot be rebuilt from them. The consequence is stated rather than hidden: a home.memory/1.0 record CANNOT answer `what was the structure at 3pm`.",
+      "properties": {
+        "rev": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "bumped on every put_structure. Monotonically non-decreasing across writes -- a rev that goes down means two writers, which this schema cannot see."
+        },
+        "at": {
+          "$ref": "#/$defs/iso",
+          "description": "when this structure was put. SHOULD equal the `at` of the most recent `structure` ledger entry, or of the `opened` entry when there is none. Cross-field, so code only."
+        },
+        "source": {
+          "enum": [
+            "homeassistant",
+            "fixture",
+            "hand"
+          ],
+          "description": "CLOSED on purpose. An open vocabulary here becomes a junk drawer within a month and then nothing can be filtered -- the argument record-1.1.schema.json $defs/about makes for its role enum. NOTE THE HOLE: `homeassistant` reads identically whether the connector saw the whole home or half of it. The field that would fix that is `structure.degraded: {why, missing}` and it is deliberately NOT added in 1.0, because nothing writes it and a field nothing writes is worse than no field."
+        },
+        "floors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "level"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/slug"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "level": {
+                "type": "integer",
+                "description": "storey index. 0 is ground by convention in the existing records; the convention is not enforced and not stated anywhere normative, which is a small hole of its own."
+              },
+              "height": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "additionalProperties": true
+          },
+          "description": "May be EMPTY. A home whose floors are not known yet is thin, not malformed."
+        },
+        "rooms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name"
+            ],
+            "description": "`id`, `name`, `floor` and `position` are required. The four dimensions are NOT: a room known to exist and not measured is real -- a floor plan with no figures on it -- and a required number there would be an invented one. ABSENT MEANS UNKNOWN, NOT ZERO (record.observation.quantity.error, verbatim).",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/slug"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "floor": {
+                "$ref": "#/$defs/slug",
+                "description": "a floors[].id. Nothing checks that it resolves -- see x-scifx:not_in_schema. OPTIONAL: Home Assistant allows an area with no floor assigned, and three of eleven entities in the connector's fixture sit in such areas. Absent means unassigned; it must never be written as null, because a key that claims a value and declines to give one is the blank field this record exists to replace."
+              },
+              "position": {
+                "$ref": "#/$defs/vec3",
+                "description": "in the home's frame. THERE IS NO FRAME: structure carries no up_axis, no meters_per_unit and no north_deg, so this is a number in an unstated frame. defs/thing.property.json `frame` exists for exactly this reason and its spatial_honesty rule applies -- an adjacency read off these positions is DECLARED, not derived. OPTIONAL: Home Assistant knows an area's NAME and nothing about where it is, so a structure harvested from HA carries no room positions at all. Requiring it meant no HA-sourced record could validate. Absent means nobody has placed this room; the spatial layer fills it."
+              },
+              "width": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "depth": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "height": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "wall_thickness": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "things": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/thing"
+          },
+          "description": "May be EMPTY."
+        }
+      },
+      "additionalProperties": true
+    },
+    "thing": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "geometry"
+      ],
+      "description": "One entry of structure.things. Required: `id`, `name`, `geometry`. Everything else is genuinely optional and each absence means something -- no `room` means not placed in a room (outdoors, or a whole-home automation), no `place` means the thing has no position at all, and inventing (0,0,0) would put every automation at the corner of the house.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug",
+          "description": "THE identity, stable across renames. The only value a ledger entry's `thing` may hold."
+        },
+        "entity_id": {
+          "type": "string",
+          "description": "The Home Assistant handle. RENAMEABLE, therefore never an identity. A ledger keyed on this splits a thing's history in two at the rename and both halves look complete -- access.grant makes the same call for its `things[]`. Absent means this thing did not come from a connector."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "room": {
+          "$ref": "#/$defs/slug",
+          "description": "a rooms[].id. Nothing checks that it resolves."
+        },
+        "domain": {
+          "type": "string",
+          "description": "the HA domain (light, lock, sensor...). DESCRIPTIVE. Nothing in this def branches on it, and if code ever does, say so here."
+        },
+        "place": {
+          "type": "object",
+          "description": "Where it is, in the home's unstated frame. Absent means the thing has no position.",
+          "properties": {
+            "position": {
+              "$ref": "#/$defs/vec3"
+            },
+            "rotation": {
+              "$ref": "#/$defs/vec3"
+            },
+            "scale": {
+              "$ref": "#/$defs/vec3"
+            }
+          },
+          "additionalProperties": true
+        },
+        "geometry": {
+          "$ref": "#/$defs/geometry"
+        },
+        "source": {
+          "type": "string",
+          "description": "where this thing came from, in words"
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "state"
+            ]
+          },
+          {
+            "required": [
+              "value"
+            ]
+          },
+          {
+            "required": [
+              "present"
+            ]
+          },
+          {
+            "required": [
+              "current"
+            ]
+          },
+          {
+            "required": [
+              "known"
+            ]
+          },
+          {
+            "required": [
+              "last_changed"
+            ]
+          },
+          {
+            "required": [
+              "last_updated"
+            ]
+          },
+          {
+            "required": [
+              "now"
+            ]
+          }
+        ],
+        "description": "NO KEY ON A THING MAY ASSERT A CURRENT VALUE. This is the migration teeth: the record being replaced holds per-device state under `devices.<id>` and the new one must not grow it back. NOTE what is NOT forbidden -- `states`, the per-state colour map from the old record, is an APPEARANCE table keyed by state NAME and asserts nothing about which state the thing is in. It may ride along unvalidated, and it needs a def of its own before it is validated."
+      },
+      "additionalProperties": true
+    },
+    "geometry": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "description": "`id` may be null -- most Home Assistant entities have no shape. When it is null, `why` is REQUIRED. A blank field is a claim nobody made; `an HA automation has no geometry` is a fact, and a reader can tell it apart from `nobody has got round to modelling this yet`, which is a completely different sentence living in the same field. Same rule as needs.why_impossible, grant.unlimited_because and binds.absent_because: an absence that matters is a written sentence, not a missing key.",
+      "properties": {
+        "id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "REQUIRED KEY whose value may be null -- the window.until precedent from the grant schema. A missing key and a null are different: the first is an author who did not think about it, the second is an author who did. NOTHING CHECKS THAT A NON-NULL ID RESOLVES."
+        },
+        "rep": {
+          "enum": [
+            "glb",
+            "usd",
+            null
+          ],
+          "description": "which representation the id resolves to. Whether a non-null `id` may carry a null `rep` is DELIBERATELY NOT CONSTRAINED in 1.0: a geometry identity not yet projected to any format is a real intermediate state, and forbidding it would push authors to guess. Open item, named rather than silently allowed."
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1,
+          "description": "REQUIRED when `id` is null. minLength 1, so an empty string does not satisfy it -- an empty reason is the blank field this rule exists to kill."
+        },
+        "kind": {
+          "enum": [
+            "body",
+            "reading",
+            "control",
+            "rule"
+          ],
+          "description": "What sort of thing this is, as far as having a BODY goes. OPTIONAL, and its absence means NOBODY HAS DECIDED -- which is why a reader must not infer it. `body` a physical object; `reading` a channel reporting about something else; `control` a knob; `rule` an automation or scene, which has no shape at all rather than an unbound one. Written by whichever layer knows the source's domain vocabulary. The first reader of this record inferred it from a blocklist of domains and therefore asserted that a `weather` entity was a physical object awaiting a model -- reporting 10 bodies out of 11 real entities where 6 was the true figure."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "null"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "why"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": true
+    },
+    "entry": {
+      "type": "object",
+      "required": [
+        "n",
+        "at",
+        "kind",
+        "by"
+      ],
+      "description": "One ledger entry. It is NOT a record.observation and the reasons are in defs/home.memory.json is_a_ledger_entry_a_record_observation -- the short one: record.observation.json says in its own words that a thing nobody looked for is not an observation, and `gap` asserts exactly that.",
+      "properties": {
+        "n": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "THE TOTAL ORDER. Dense and 1-based over the whole ledger: set(n) == {1..len(ledger)}. That density is NOT checkable here -- see x-scifx:not_in_schema. `at` cannot supply the order on its own: a home produces several changes inside one second and the timestamps tie."
+        },
+        "at": {
+          "$ref": "#/$defs/iso",
+          "description": "when it happened"
+        },
+        "time_known": {
+          "type": "boolean",
+          "description": "ABSENT MEANS TRUE -- a full timestamp, known to the second, which is the normal case. `false` means only the DAY was known, and then `at` MUST be that day at 12:00:00Z (checked below). Midnight is a claim: a day parsed as-is is 00:00, and every such entry reads as night. Noon UTC, not local solar noon, because here a moment places an ENTRY IN AN ORDER, and a ledger whose sort depends on a home's longitude is absurd."
+        },
+        "kind": {
+          "enum": [
+            "opened",
+            "structure",
+            "observed",
+            "gap",
+            "note"
+          ],
+          "description": "WHAT SORT OF ENTRY this is. CLOSED. Note this is NOT record-1.1.schema.json $defs/kind (declared | derived | measured | witnessed) -- that answers how the contributor came to hold the content, a different question wearing the same field name. The epistemic kind is not carried at all, because it is derivable from this one: `observed` is measured, everything else is declared, and a second carrier for a derivable fact is the failure this record exists to avoid."
+        },
+        "thing": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/slug"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "a structure.things[].id, or null. MUST be an `id`, never an `entity_id`. null on `opened`; null on a `gap` that covers every thing; usually null on `structure` and `note`. A thing REMOVED from structure keeps its ledger entries, so the resolution check is `resolves OR was removed` -- which is why it is not attempted here."
+        },
+        "was": {
+          "description": "the previous value, any JSON type. null on the first `observed` entry for a thing, meaning NO PRIOR VALUE IN THIS RECORD. A real observed value of null is not expressible and MUST NOT be written: an unknown value is not an observation, it is one of the unknown states, and those live in the replay result rather than in an entry. ON A `gap` IT IS THE START OF THE GAP, as an ISO instant, and `now` is the end. The first draft required null here and put the start in `at`. That is IMPOSSIBLE for the main case, measured: a gap is recorded when it is DISCOVERED, so a backfilled one starts in the past -- the importer's gap runs from an imported record's own timestamp to the present -- and an `at` earlier than the entry above it is refused by the non-decreasing rule. So `at` is the END of the gap, the moment the absence became known, and the two bounds are `was` and `now`."
+        },
+        "now": {
+          "description": "the new value, any JSON type. ON A `gap` THIS IS A TIMESTAMP -- the end of the gap, or null for a gap that is still open. That is the one entry kind where it is not a value, and it is written down because a reader that assumes otherwise replays a gap as a value change."
+        },
+        "by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "who acted -- a person, a connector, an automation"
+        },
+        "where": {
+          "type": "string",
+          "minLength": 1,
+          "description": "WHICH LAYER wrote it. `where` is the layer track; `by` is only who typed it. Confusing them puts an entry in the wrong track. Required on `observed` and `structure`."
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1,
+          "description": "one sentence. REQUIRED on `gap` and on `note`."
+        },
+        "prev": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of the entry before this one; the genesis constant on the first. NOT in `required`, deliberately -- see defs/home.memory.json not_enforced_here. A schema PASS therefore says nothing about the chain: verify the chain, which reports faults as sentences and whose FIRST fault is the tampering (everything after it is collateral)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "gap"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "why",
+              "was",
+              "now"
+            ],
+            "properties": {
+              "was": {
+                "$ref": "#/$defs/iso"
+              },
+              "now": {
+                "$ref": "#/$defs/iso"
+              }
+            },
+            "description": "A gap's two bounds are `was` (start) and `now` (end), both ISO instants; `at` equals `now`, because a gap is recorded when it is DISCOVERED and a backfilled one starts in the past. `why` is required: an unexplained assertion that nobody was watching is not worth recording."
+          },
+          "description": "A GAP ASSERTS THAT NOTHING WAS WATCHING between two moments. `at` is the start, `now` is the end (or null while it is still open), `was` MUST be null -- it is the only place the start could be duplicated, and duplicating it is the second-carrier failure inside the very entry that exists to be honest. `why` is required because a gap with no reason is indistinguishable from a bug in the writer. `at <= now` is cross-field and therefore code only."
+        },
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "observed"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "thing",
+              "was",
+              "now",
+              "where"
+            ],
+            "properties": {
+              "thing": {
+                "$ref": "#/$defs/slug"
+              }
+            }
+          },
+          "description": "An `observed` entry is a TRANSITION, not a reading: `was` and `now` are both required KEYS (either may hold null per their own notes). `thing` must be non-null -- an observation of nothing is not an entry. A sensor reporting the same value twice writes NOTHING (contract rule 6), which is what keeps the file the size of the home's history rather than of its uptime."
+        },
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "structure"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "where": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "description": "`where` is NOT REQUIRED on a `structure` entry, and the reason is worth writing down rather than leaving as a gap. It SHOULD be there -- `where` is the layer track, and confusing it with `by` puts an entry in the wrong track -- but the 1.0 contract's `put_structure(hid, structure, by, at=None, store=None)` has no `where` parameter, so a conforming writer has nothing to pass through. A schema that rejects what the writer emits is a schema nobody runs. The derivation a writer SHOULD use is `where = structure.source`: a structure put by the connector is a homeassistant-layer event. Requiring it is a one-line change on both sides and it is requested, not assumed."
+        },
+        {
+          "if": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "note"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "why"
+            ]
+          },
+          "description": "A note carries its text in `why`. A note with nothing said is not a note."
+        },
+        {
+          "if": {
+            "required": [
+              "time_known"
+            ],
+            "properties": {
+              "time_known": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "at": {
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T12:00:00Z$"
+              }
+            }
+          },
+          "description": "Day-only moments are placed at 12:00:00Z. Machine-checked, which is unusual for a rule of this kind and is the reason it was written this way round."
+        }
+      ],
+      "additionalProperties": true
+    }
+  },
+  "x-scifx:forbidden_keys": {
+    "note": "Enumerated so the rule is a validation failure and not a code review. A reader who wants to know WHY should read defs/home.memory.json derived_present.",
+    "root": [
+      "present",
+      "state",
+      "states",
+      "current",
+      "now",
+      "known",
+      "snapshot",
+      "live"
+    ],
+    "thing": [
+      "state",
+      "value",
+      "present",
+      "current",
+      "known",
+      "last_changed",
+      "last_updated",
+      "now"
+    ],
+    "not_forbidden": "`states` on a THING. In the record being replaced it is a per-state colour map -- an appearance table keyed by state name, asserting nothing about which state the thing is in. Forbidding it would destroy a legitimate rendering fact to enforce a rule about a different one. It rides along unvalidated until it has a def."
+  },
+  "x-scifx:not_in_schema": {
+    "note": "Real rules this schema CANNOT express. Listed because a reader who sees a schema assumes it is the whole rulebook. A PASS here is necessary, never sufficient.",
+    "rules": [
+      "APPEND-ONLY. The central rule of this record, and no schema can express it: append-only is a statement about TWO reads of one file, and a schema validates one document. Nothing here can tell a record from a rewritten one.",
+      "`n` IS DENSE AND 1-BASED. set(n) == {1..len(ledger)}. JSON Schema has no way to say `these item properties are distinct and consecutive` -- `uniqueItems` compares whole items, which would pass two entries that share an `n` and differ in `by`. So a DUPLICATED `n` VALIDATES HERE. Stated plainly rather than implied away.",
+      "Entry order. That the array is sorted by `n`, and that sorting by `at` agrees with it, is not checkable.",
+      "`at` <= `now` on a gap entry. Cross-field comparison, not expressible.",
+      "`structure.at` equals the `at` of the most recent `structure` ledger entry. Cross-field.",
+      "`structure.rev` monotonically non-decreasing. Cross-VERSION -- it compares two writes, which is the append-only problem again.",
+      "A ledger `thing` resolves to a structure.things[].id. Cross-field, and the correct check is `resolves OR was removed`, because a removed thing keeps its history.",
+      "`rooms[].floor` resolves to a floors[].id; `things[].room` resolves to a rooms[].id. Cross-field.",
+      "`geometry.id` resolves to anything that exists. NOTHING CHECKS THIS ANYWHERE, which is the same hole record-1.1.schema.json x-scifx:link_check names for every id-valued field: a record can point at geometry nobody declared and every tool reports PASS.",
+      "The four-state replay vocabulary (known | held | never | gap). It is a property of the READER, not of the document, so it cannot be validated from a file at all. It is normative in defs/home.memory.json four_value_states and enforced only by the reader following it.",
+      "A degraded connector read. `source: homeassistant` validates identically whether the connector saw the whole home or half of it."
+    ]
+  },
+  "x-scifx:paired_with": {
+    "def": "scifx://4bxbqupctl3duv55sopr6wgqlqoubwn3/defs/home.memory@1.0.0",
+    "checked_by": "NOTHING YET.",
+    "why": "defs/access.grant.json and scifx-grant-0.1.schema.json are compared field by field, and that comparison exists because the alternative is two documents asserting one fact, agreeing on the day they were written, and diverging silently. This pair has no such check. Writing one is the first thing to do after the writer exists -- every field the def declares must exist here, and every field the def marks required must be required here."
+  }
+}

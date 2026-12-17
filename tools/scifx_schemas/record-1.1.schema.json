@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scifx.homes/schemas/record-1.1.schema.json",
+  "title": "Xenia record file (records/*.json), scifx 0.1",
+  "description": "The rulebook for a RECORD FILE -- records/*.json. A file with no rulebook drifts.\n\nThe home's root record (home.scifx) follows scifx-0.1.schema.json; this describes the record files it references. Each is a scifx 0.1 record of its own, so it carries `scifx` and `id` like any other.",
+  "type": "object",
+  "required": ["scifx", "record", "id"],
+  "properties": {
+    "scifx":  { "const": "0.1", "description": "the format version" },
+    "record": { "type": "string", "description": "the member name below that holds this file's entries, e.g. `observations`" },
+    "id":     { "$ref": "#/$defs/id" },
+    "note":   { "type": "string", "description": "the EXAMPLE / SPECIMEN notice. One notice per file, at the top, so individual entries can read as ordinary data (PLAN-BASEMENT.md section 6)." },
+    "why":    { "type": "string", "description": "why this record exists at all, for a cold reader" },
+    "of":     { "$ref": "#/$defs/id", "description": "the asset this record belongs to" }
+  },
+  "additionalProperties": true,
+
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^scifx:/[^\\s]*$",
+      "description": "An absolute scifx://<authority>/<path> or an authority-relative scifx:/<path> (the authority of the record it is in). A fragment <base>#<prop> or <base>#<type>/<id> addresses a member. An absolute one matches ^scifx://[a-z0-9.-]+(/[^\\s#]*)?(#[^\\s]+)?$."
+    },
+
+    "kind": {
+      "enum": ["declared", "derived", "measured", "witnessed"],
+      "description": "The same four values as scifx-0.1.schema.json $defs/ref.kind. `hypothesised` was proposed as a fifth and REFUSED -- see defs/record.hypothesis.json why_not_a_kind. The short form: `kind` answers how the contributor came to hold the content, a hypothesis also has an answer to that question, and one enum slot cannot hold two independently-valued answers."
+    },
+
+    "about": {
+      "description": "MANY-TO-MANY SUBJECTS. A record with exactly one subject is not enough: a storm is an event of the weather, the house and the municipal drainage corridor at once. This is that, with a designated primary.\n\nThe entries are role-tagged, not bare ids. A flat list of ids loses WHY each thing is there, and the roles are the argument: 'which wall did this happen at' is a different question from 'which system was involved', and a flat array cannot answer either.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "role"],
+        "properties": {
+          "id":   { "$ref": "#/$defs/id" },
+          "role": {
+            "enum": ["subject", "site", "source", "context", "affected"],
+            "description": "CLOSED on purpose. An open role vocabulary becomes a junk drawer within a month and then nothing can be queried. subject = what this record is primarily about. site = where it happened, when that is not the subject. source = the thing that produced or emitted it. context = a thing whose state is relevant but which is neither subject nor site. affected = a thing changed by it."
+          },
+          "says": { "type": "string", "description": "one clause on why this thing is in the list, when the role alone is not obvious" }
+        },
+        "additionalProperties": true
+      },
+      "x-scifx:constraint": "EXACTLY ONE entry may carry role `subject`. Zero is invalid; two is invalid. This is the rule that makes the change additive: every consumer written against a one-subject assumption keeps working by reading the `subject` entry, and only the new consumers read the whole array."
+    },
+
+    "confidence": {
+      "type": "object",
+      "required": ["value", "basis"],
+      "properties": {
+        "value": {
+          "type": "number", "minimum": 0, "maximum": 1,
+          "description": "A JUDGEMENT, labelled as one. Not a probability computed from anything, and the record must never imply that it is."
+        },
+        "basis": {
+          "type": "string",
+          "description": "REQUIRED. The sentence that makes the number readable and falsifiable: what it counts, and what it is missing. 'three intrusions, all after >25 mm rain, all with north downspout flow -- but no grade measurement'. The clause after the dash names the hole, and needs[] is what goes and fills it. A value without a basis is a mood."
+        },
+        "as_of": { "type": "string", "description": "ISO date. Confidence with no date is a claim about now, forever." }
+      },
+      "additionalProperties": false
+    },
+
+    "needs": {
+      "description": "THE MISSING MEASUREMENT that would settle an open question. The most important construct in this record, because the strongest thing the reading surface can show is 'nobody has measured the grade at that wall'. Every sub-field below is here because leaving it out breaks something specific.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "what", "why", "decides", "status"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "EARNS ITS PLACE: an observation has to be able to say which need it answered (observation.settles[].need). Without an id the link is by prose match, which is not a link."
+          },
+          "what": {
+            "type": "string",
+            "description": "EARNS ITS PLACE: the measurement, stated so it could be handed to someone and carried out. It MUST name a quantity and a place -- 'grade fall measured over 1.5 m out from the north foundation wall', not 'check the drainage'. A need you cannot action is a complaint."
+          },
+          "why": {
+            "type": "string",
+            "description": "EARNS ITS PLACE, and it is the best field here: it states the DISCRIMINATING POWER. 'separates water arrives faster from water cannot leave'. Without it, needs[] is a to-do list. With it, needs[] is an experiment design, and the difference is the whole demo."
+          },
+          "decides": {
+            "type": "object",
+            "required": ["supports_if", "refutes_if"],
+            "description": "EARNS ITS PLACE, and it is the field the original draft was missing. `why` says what the measurement separates; it does not say WHICH WAY. Writing the thresholds BEFORE the measurement arrives is pre-registration, and it is the single thing that stops the record retro-fitting a conclusion onto whatever number came back. Without it, needs[] is a request; with it, it is a falsifiable test.",
+            "properties": {
+              "supports_if":     { "type": "string" },
+              "refutes_if":      { "type": "string" },
+              "inconclusive_if": {
+                "type": "string",
+                "description": "The dead band. EARNS ITS PLACE because a test with no inconclusive region is not a test -- without it a 1 mm reading can be spun either way and the format has no opinion."
+              }
+            },
+            "additionalProperties": false
+          },
+          "who": {
+            "type": "string",
+            "description": "EARNS ITS PLACE, narrowly. It answers WHO IS CAPABLE -- 'any inspector with a level' -- which is an argument that the measurement is cheap and available. It is NOT an assignment; an assignment is a record.action. Keep it generic: no real licensed professional or firm ever appears here."
+          },
+          "cost": {
+            "type": "object",
+            "description": "EARNS ITS PLACE: it is what turns the list from a lecture into a decision. Two forms, because prose cannot be sorted and a number would be invented.",
+            "properties": {
+              "says": { "type": "string", "description": "the prose. Money figures in published examples are invented." },
+              "effort": {
+                "enum": ["none", "minutes", "hours", "visit", "survey", "excavation"],
+                "description": "An ORDINAL BAND, weakest first, so the outliner can sort. Deliberately not a number: a number would be fabricated precision. A band is a judgement, honestly a judgement, and still sortable. This is the one place a controlled vocabulary beats prose."
+              }
+            },
+            "additionalProperties": false
+          },
+          "status": {
+            "enum": ["outstanding", "satisfied", "impossible"],
+            "description": "EARNS ITS PLACE: the absence of evidence has to be a value you can FILTER ON, not something inferred from a missing link. `impossible` is not decoration -- 'measure the fall of the drainage corridor under the road' is a need nobody can meet, and a record that can say a question cannot be settled is more honest than one that leaves it outstanding forever."
+          },
+          "why_impossible": { "type": "string", "description": "required when status is `impossible`" },
+          "satisfied_by": {
+            "$ref": "#/$defs/id",
+            "description": "EARNS ITS PLACE: the observation that answered it. This closes the loop from the needs side and pairs with hypothesis.settled_by from the other. Required when status is `satisfied`."
+          }
+        },
+        "additionalProperties": true
+      },
+      "x-scifx:constraints": [
+        "status `satisfied` AND satisfied_by absent -> INVALID",
+        "status `impossible` AND why_impossible absent -> INVALID",
+        "REJECTED FIELD: a numeric priority. It would be invented, and the ordering it implies is already available for real reasons from `decides` plus `cost.effort`."
+      ]
+    }
+  },
+
+  "x-scifx:record_types": {
+    "note": "Six record types. Two earlier proposals were folded into fields.",
+    "files": ["things", "sources", "observations", "events", "hypotheses", "actions"],
+    "folded": {
+      "evidence": "-> record.observation.artifacts[] (a document is an attachment on an observation, not a species of thing)",
+      "outcomes": "-> record.observation.settles[] + record.hypothesis.settled_by[] (an outcome is a link, computed as a view; see defs/record.outcome.json)"
+    }
+  },
+
+  "x-scifx:link_check": {
+    "note": "`about`, `settles`, `supported_by`, `contradicted_by`, `tests`, `settled_by`, `satisfied_by` and `reaches` all hold ids, NOT `ref` members (scifx-0.1.schema.json $defs/ref). The resolver only collects objects with a string `ref` key, so none of these is loaded, digested or verified -- and that is correct, because a subject is a pointer, not an inclusion, and inlining the whole house into every storm record would be wrong.\n\nThe consequence must be stated, not left implicit: NOTHING CHECKS THAT THESE TARGETS EXIST. A record can point at a wall that was never declared and every tool reports PASS. The fix is a LINK CHECK pass -- collect every id in the fields above, confirm each resolves to a declared node in things.json or an entry in a sibling record, and report the dangling ones the way unresolved slot refs are reported. It is a new pass beside slot resolution, not a change to it.\n\nDo NOT 'improve' these into slot refs. Slot refs are substituted on resolve, which would inline subjects into records and reintroduce the cycle problem slot resolution guards against. Pointers stay pointers."
+  }
+}

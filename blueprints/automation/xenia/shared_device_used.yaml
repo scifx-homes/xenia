@@ -1,0 +1,45 @@
+blueprint:
+  name: "Xenia: a shared device was used"
+  description: >-
+    In the home that shares: do something when someone uses a device you share with Xenia,
+    for example send it through your own alert script. Leave Devices empty for every shared device.
+    Available to the action: who, device, action, share and message.
+  domain: automation
+  input:
+    devices:
+      name: Devices (optional)
+      description: Only these shared devices. Empty means all.
+      default: []
+      selector:
+        entity:
+          multiple: true
+    alert_action:
+      name: Then
+      description: "What to do, e.g. notify a phone with message: {{ message }}"
+      selector:
+        action: {}
+
+mode: queued
+max: 20
+
+variables:
+  devices: !input devices
+  who: "{{ trigger.event.data.who or trigger.event.data.by or 'Someone with the link' }}"
+  device: "{{ state_attr(trigger.event.data.entity_id, 'friendly_name') or trigger.event.data.entity_id }}"
+  action: "{{ trigger.event.data.action }}"
+  share: "{{ trigger.event.data.label }}"
+  message: "{{ who }} used {{ action }} on {{ device }} through {{ share }}."
+
+triggers:
+  - trigger: event
+    event_type: xenia_access
+    event_data:
+      what: act
+
+conditions:
+  - condition: template
+    value_template: "{{ devices | count == 0 or trigger.event.data.entity_id in devices }}"
+
+actions:
+  - choose: []
+    default: !input alert_action

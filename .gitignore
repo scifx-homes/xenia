@@ -1,0 +1,6 @@
+# Test homes: their configs, logins and tokens never leave this machine
+.dev/
+# Build output (attach zips to GitHub releases instead)
+dist/
+__pycache__/
+*.pyc

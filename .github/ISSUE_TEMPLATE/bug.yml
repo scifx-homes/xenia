@@ -1,0 +1,58 @@
+name: Something doesn't work
+description: Xenia did something wrong, or didn't do what it says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. **A security problem?** Please don't post it here: use *Report a vulnerability* on the Security tab instead (see SECURITY.md).
+        Before posting logs or screenshots, remove share links, codes and your home's address. A Xenia link is a key.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: side
+    attributes:
+      label: Where
+      options:
+        - Sharing (the home that made the share)
+        - Receiving in another Home Assistant
+        - The page on a phone or browser
+        - Installing or setting up
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: xenia
+    attributes:
+      label: Xenia version
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Home Assistant version and install type
+      placeholder: "2026.12.0, Home Assistant OS"
+    validations:
+      required: true
+  - type: dropdown
+    id: reach
+    attributes:
+      label: How the home is reached from outside
+      options:
+        - Home Assistant Link (formerly Home Assistant Cloud)
+        - A tunnel (Cloudflare, Tailscale, ...)
+        - A reverse proxy
+        - Only at home
+        - Not sure
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Settings → System → Logs, filtered on "xenia". Remove links and codes first.
+      render: text

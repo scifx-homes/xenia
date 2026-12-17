@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scifx.com/schemas/scifx-rel-0.1.schema.json",
+  "title": "A relation (edge) between two things, format 0.1",
+  "description": "THE CONNECTIONS BETWEEN THINGS. A containment tree cannot say 'this breaker feeds that outlet', 'this filter fits that furnace', 'this remote goes with that TV'. A home inventory is mostly those sentences. This schema is them.\n\nAN EDGE IS A RECORD, NOT A PROPERTY. It has its own id, its own `kind` (how anybody knows the fridge is on circuit 7), its own two times, and an end. Ending an edge never deletes it: 'the fridge was in the garage until March' is history, and history is the point.\n\nSTORED ONE WAY, READ BOTH WAYS. Every relation has an inverse NAME, and the inverse is never written. Two stored halves drift; one stored half cannot.\n\nCLOSED VOCABULARY. Sixteen relations plus `other`, which REQUIRES `says`. An open vocabulary becomes a junk drawer inside a month and then nothing can be queried. A new relation is a spec change, argued here, not a string somebody typed.",
+  "type": "object",
+  "required": ["rel", "from", "to", "kind"],
+  "properties": {
+    "id":     { "type": "string", "description": "unique within the writer's ledger, e.g. `e-<10 hex>`" },
+    "rel":    { "enum": ["in", "part_of", "is_a", "same_as", "fed_by", "connected_to", "serves", "controls", "observes", "consumes", "replaces", "maintained_by", "accessory_of", "pairs_with", "owned_by", "held_by", "other"] },
+    "from":   { "$ref": "#/$defs/reference" },
+    "to":     { "$ref": "#/$defs/reference" },
+    "kind":   { "$ref": "#/$defs/kind" },
+    "since":  { "type": "string", "description": "ISO date or time the relation began in the WORLD. Absent = not known, never 'now'." },
+    "until":  { "type": "string", "description": "when it ended in the world. Present only on an ended edge." },
+    "medium": { "enum": ["power", "water", "gas", "air", "data", "signal", "fuel", "drain", "heat", "other"], "description": "fed_by / connected_to only: WHAT flows. Without it 'connected_to' cannot tell a network cable from a gas line, and only one of those matters in a fire." },
+    "says":   { "type": "string", "description": "one clause a person would say. REQUIRED when rel is `other`." },
+    "why":    { "type": "string" }
+  },
+  "allOf": [
+    { "if": { "properties": { "rel": { "const": "other" } } }, "then": { "required": ["says"] } },
+    { "if": { "properties": { "rel": { "enum": ["fed_by", "connected_to"] } } }, "then": { "required": ["medium"] } }
+  ],
+  "additionalProperties": true,
+
+  "$defs": {
+    "reference": {
+      "anyOf": [
+        { "type": "string", "pattern": "^scifx://[a-z2-7]{32}(/[^\\s#]*)?(#[^\\s]+)?$" },
+        { "type": "string", "pattern": "^scifx:/[^\\s]*$" }
+      ],
+      "description": "a scifx identifier, absolute (scifx://<authority>/<path>) or authority-relative (scifx:/<path>)"
+    },
+    "kind": {
+      "enum": ["declared", "derived", "measured", "witnessed"],
+      "description": "how the edge is known. An edge a person typed is declared; one an importer inferred from another system's list of rooms is derived; one seen on a breaker-panel label is witnessed."
+    }
+  },
+
+  "x-scifx:vocabulary": {
+    "description": "THE MACHINE-READABLE TABLE. scifx/rel.py reads this and nothing else, so the prose above and the code cannot disagree. `one` = the FROM side has at most one ACTIVE edge of this relation (setting a new one ends the old: that is a move). `acyclic` = following the relation may never return to the start. `inverse` = the name a reader sees from the TO side. `to` = what the target is expected to be (advisory; a checker warns, it does not refuse).",
+    "in":            { "group": "where",   "inverse": "holds",          "one": true,  "acyclic": true,  "to": "place|thing", "says": "is kept in / located in. THE location tree: exactly one active `in` per thing, so places form a tree and every thing has a breadcrumb." },
+    "part_of":       { "group": "where",   "inverse": "has_part",       "one": true,  "acyclic": true,  "to": "thing",       "says": "is a component of (the filter is part_of the furnace). A part is not separately `in` anywhere while it is fitted." },
+    "is_a":          { "group": "what",    "inverse": "has_instance",   "one": true,  "acyclic": false, "to": "def|model",   "says": "is one of (a make/model, or a def). The model carries the manual, the specs and the recall." },
+    "same_as":       { "group": "what",    "inverse": "same_as",        "one": false, "acyclic": false, "to": "thing",       "says": "is the same physical object as (two records found to be one: an import duplicate, or another household's id for a thing that changed hands). Symmetric." },
+    "fed_by":        { "group": "flow",    "inverse": "feeds",          "one": false, "acyclic": true,  "to": "thing",       "says": "gets <medium> from (outlet fed_by breaker; dishwasher fed_by the hot-water line). Directional: follow it upstream to find the shutoff." },
+    "connected_to":  { "group": "flow",    "inverse": "connected_to",   "one": false, "acyclic": false, "to": "thing",       "says": "is joined to, with no direction (a network switch port to a TV). Symmetric." },
+    "serves":        { "group": "flow",    "inverse": "served_by",      "one": false, "acyclic": false, "to": "place|thing", "says": "provides for (a vent serves a room; a water heater serves the house; a smoke alarm serves a floor)." },
+    "controls":      { "group": "control", "inverse": "controlled_by",  "one": false, "acyclic": false, "to": "thing",       "says": "switches or commands (a wall switch controls a light; a remote controls a TV)." },
+    "observes":      { "group": "control", "inverse": "observed_by",    "one": false, "acyclic": false, "to": "place|thing", "says": "senses (a leak sensor observes the water heater; a camera observes the driveway)." },
+    "consumes":      { "group": "upkeep",  "inverse": "consumed_by",    "one": false, "acyclic": false, "to": "thing|model", "says": "takes, and must be resupplied with (a furnace consumes a 16x25x1 filter; a remote consumes AAA). Point at the MODEL of the consumable when there is no particular one." },
+    "replaces":      { "group": "upkeep",  "inverse": "replaced_by",    "one": false, "acyclic": true,  "to": "thing",       "says": "took the place of. The old thing keeps its history; this is how a warranty claim finds the unit that was swapped." },
+    "maintained_by": { "group": "upkeep",  "inverse": "maintains",      "one": false, "acyclic": false, "to": "party",       "says": "is looked after by (a person or a company)." },
+    "accessory_of":  { "group": "use",     "inverse": "has_accessory",  "one": false, "acyclic": true,  "to": "thing",       "says": "belongs with and is useless without (a charger for a drill; a lid for a pot)." },
+    "pairs_with":    { "group": "use",     "inverse": "pairs_with",     "one": false, "acyclic": false, "to": "thing",       "says": "is used together with, each useful alone (a controller and a console). Symmetric." },
+    "owned_by":      { "group": "people",  "inverse": "owns",           "one": false, "acyclic": false, "to": "party",       "says": "belongs to. More than one owner is allowed (joint ownership); none means the household." },
+    "held_by":       { "group": "people",  "inverse": "holds_now",      "one": true,  "acyclic": false, "to": "party",       "says": "is currently with, and not where it lives (lent, borrowed, at the repair shop). Ending it is the return." },
+    "other":         { "group": "other",   "inverse": "other",          "one": false, "acyclic": false, "to": "any",         "says": "none of the above; `says` carries the sentence. Every `other` in real data is evidence for or against adding a relation." }
+  },
+
+  "x-scifx:ledger": {
+    "description": "HOW AN EDGE IS WRITTEN, for apps that keep a hash-chained ledger (scifx/ledger.py). Two entry types. `edge.set` carries every field above plus `edge` (the id). `edge.ended` carries `edge`, optional `until` and `why`. An edge's current state is a fold over these; nothing else changes an edge.",
+    "types": ["edge.set", "edge.ended"]
+  },
+
+  "not_enforced_here": [
+    "`one`, `acyclic` and `to` are enforced by the WRITER (scifx/rel.py check_new), not by this schema: they are facts about a set of edges, and a schema sees one at a time.",
+    "A `to` that does not resolve is not detected here.",
+    "NOTHING IS SIGNED. An edge says somebody recorded it."
+  ]
+}
