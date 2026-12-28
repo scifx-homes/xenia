@@ -316,6 +316,24 @@ class Share:
     # Proven-home tokens: token sha256 -> {"key", "name", "created", "last"}. Not
     # signed, like sessions: a token only ever narrows what the link allows.
     homes: dict = field(default_factory=dict)
+    # Which address the link carries (`clean_address`): {"mode": "auto" | "external" |
+    # "internal" | "custom", "url"}. Not signed: it changes where the link points, never
+    # what the link may reach (a custom address is checked again before every use).
+    address: dict = field(default_factory=dict)
+    # The last open from outside the home network, as it arrived: {"at", "https", "by"}.
+    # Not signed, and never used to decide anything: it is what the owner is shown.
+    outside: dict = field(default_factory=dict)
+    # "When this share is turned back on": "new" (a new link, the default) or "same" (the
+    # old link works again). Only which button the panel puts first; not signed.
+    back_on: str = "new"
+    # A Home Assistant switch for this share, opt-in ("Show a switch for this share"). Any
+    # user who can see the entity can flip it, so it is signed when set, with the notify
+    # service the owner chose for the new link (`switch_notify`, or None: the panel only).
+    switch: bool = False
+    switch_notify: Optional[str] = None
+    # When the link was last made new, and how ({"at", "by": "panel" | "switch" | "restore"}).
+    # Not signed: what the owner is shown.
+    link_made: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -372,6 +390,8 @@ class Share:
             body["home_only"] = True
         if self.co_owner:
             body["co_owner"] = self.co_owner
+        if self.switch:
+            body["switch"] = [True, self.switch_notify or ""]
         return json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
 
     def limit_dict(self) -> dict:
@@ -457,6 +477,7 @@ class Refused(Exception):
         "co_owner_only": "Only the co-owner home can read this.",
         "rekeyed": "The other home changed its key. Connecting again.",
         "too_big": "That request is too large.",
+        "new_link": "The owner made a new link for this share. This link no longer works.",
     }
 
     def __init__(self, code: str, http: int = 403, say: Optional[str] = None,
@@ -1087,6 +1108,7 @@ def sign(private_key: Any, share: Share) -> str:
 # X-Scifx-Key, over HTTPS, to the address it opened.
 HELLO_DOMAIN = b"scifx/hello/1\x00"
 HOME_DOMAIN = b"scifx/home-proof/1\x00"
+NOT_HERE_DOMAIN = b"scifx/not-here/1\x00"
 LINK_DOMAIN = b"scifx/link/1\x00"
 MAX_HOME_TOKENS = 20
 CHALLENGE_S = 120.0
@@ -1140,6 +1162,21 @@ def check_home_proof(home_hex: str, share_id: str, nonce: str, challenge: str, o
     if not challenge or not nonce:
         return False
     return _check(home_hex, _join(HOME_DOMAIN, share_id, nonce, challenge, owner_hex, home_hex), proof)
+
+
+def not_here_proof(private_key: Any, share_id: str, nonce: str, challenge: str, home_hex: str) -> str:
+    """The owner's word, to a home that proved its key, that its link is not valid here
+    (a new link was made, or the share is gone). Bound to that home's fresh nonce and the
+    owner's one-time challenge, so it cannot be replayed or sent by whoever answers at
+    the address: only then does the home stop for good instead of trying again (1.0.2)."""
+    return _sign(private_key, _join(NOT_HERE_DOMAIN, share_id, nonce, challenge, home_hex))
+
+
+def check_not_here_proof(owner_hex: str, share_id: str, nonce: str, challenge: str, home_hex: str,
+                         proof: Optional[str]) -> bool:
+    if not challenge or not nonce:
+        return False
+    return _check(owner_hex, _join(NOT_HERE_DOMAIN, share_id, nonce, challenge, home_hex), proof)
 
 
 def conn_key(secret_sha256: str, share_id: str, nonce: str, challenge: str, home_hex: str, owner_hex: str) -> bytes:
@@ -1687,3 +1724,280 @@ def buckets(points: list, start: float, end: float, every: int = 3600) -> list[d
         if tsum > 0:
             out.append({"from": lo, "min": round(mn, 3), "mean": round(wsum / tsum, 3), "max": round(mx, 3)})
     return out
+
+
+# ------------------------------------------------------------------ the link's address
+ADDRESS_MODES = ("auto", "external", "internal", "custom")
+MAX_ADDRESS = 200
+
+
+def clean_address(raw: Any) -> dict:
+    """Owner input -> the stored address choice. Raises ValueError with a sentence.
+    A custom address is an https domain name with an optional port, nothing else:
+    no path, query, fragment or user name, never a home address."""
+    if not raw:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("Choose which address the link uses.")
+    mode = raw.get("mode") or "auto"
+    if mode not in ADDRESS_MODES:
+        raise ValueError("Choose automatic, outside address, home network or your own https address.")
+    if mode == "auto":
+        return {}
+    if mode != "custom":
+        return {"mode": mode}
+    return {"mode": "custom", "url": clean_custom_url(raw.get("url"))}
+
+
+def clean_custom_url(url: Any) -> str:
+    """`https://name.example[:port]` or ValueError. The one place a typed address is judged."""
+    bad = "Type your own address as https://your.domain (with a port if it needs one), and nothing after it."
+    if not isinstance(url, str) or not url.strip() or len(url.strip()) > MAX_ADDRESS:
+        raise ValueError(bad)
+    u = url.strip().rstrip("/")
+    if not u.lower().startswith("https://"):
+        raise ValueError("Your own address must start with https://, so links are encrypted.")
+    try:
+        parts = urlsplit(u)
+        port = parts.port
+    except ValueError:
+        raise ValueError(bad) from None
+    host = (parts.hostname or "").lower()
+    if parts.path or parts.query or parts.fragment or parts.username or parts.password or "@" in parts.netloc:
+        raise ValueError(bad)
+    if not host or "." not in host or host.endswith(".") or len(host) > 253:
+        raise ValueError(bad)
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        raise ValueError("Use a domain name, not a number address: certificates are made for names.")
+    except ValueError as err:
+        if "domain name" in str(err):
+            raise
+    if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", x) for x in host.split(".")):
+        raise ValueError(bad)
+    if local_host("https://" + host):
+        raise ValueError("That is a home network name. Use the name people reach you at from outside.")
+    return "https://" + host + (f":{port}" if port and port != 443 else "")
+
+
+def link_base(share: Share, urls: dict) -> tuple[Optional[str], Optional[str]]:
+    """The address this share's link carries, from the home's addresses (`ws.base_urls`):
+    (base, None) or (None, why there is none)."""
+    a = share.address or {}
+    mode = a.get("mode") or "auto"
+    if mode == "external":
+        if urls.get("external"):
+            return urls["external"], None
+        return None, "This home has no outside address set, so a link that must use it can't be made."
+    if mode == "internal":
+        if urls.get("internal"):
+            return urls["internal"], None
+        return None, "This home has no home network address set."
+    if mode == "custom":
+        try:
+            return clean_custom_url(a.get("url")), None
+        except ValueError as err:
+            return None, str(err)
+    if urls.get("base"):
+        return urls["base"], None
+    return None, "Home Assistant has no address to put in the link. Set one in Settings > System > Network."
+
+
+# ------------------------------------------------------------------ bringing a share back
+def again_from(old: Share, label: str, t: Optional[float] = None,
+               until: Optional[float] = None) -> tuple[Share, str, list]:
+    """Share again: a NEW share with the old one's devices, access, limits, people,
+    times and settings, under a new id and a newly made secret. The old share is not
+    touched: its link stays dead. People are copied with their codes, hashed again for
+    the new share; nobody is signed in (no session, pass or home token is copied, and
+    no home is pinned). Returns (share, secret, people who could not be copied)."""
+    t = now() if t is None else t
+    secret = new_secret()
+    s = Share(id=new_id(), label=(label or old.label).strip()[:80] or old.label, kind=old.kind,
+              entities=[Scoped(entity_id=e.entity_id, access=e.access, reg_id=e.reg_id, label=e.label,
+                               clamp=json.loads(json.dumps(e.clamp or {})), confirm=bool(e.confirm))
+                        for e in old.entities],
+              secret_sha256=hash_secret(secret), secret=secret, created=t, valid_from=t, until=until,
+              max_uses=old.max_uses, layout=json.loads(json.dumps(old.layout or [])),
+              source=dict(old.source) if isinstance(old.source, dict) else None,
+              auth=bool(old.auth), public=bool(old.public), limits=dict(old.limits or {}),
+              allow_custom=bool(old.allow_custom), opens_on=dict(old.opens_on or {}), presence=old.presence,
+              stats_only=dict(old.stats_only or {}),
+              credentials=[dict(c, id=new_id("c")) for c in (old.credentials or [])],
+              home_only=bool(old.home_only), address=dict(old.address or {}),
+              back_on=old.back_on if old.back_on in BACK_ON else "new")
+    h = old.history or {}
+    if h.get("hours"):
+        s.history = {"hours": h["hours"]}
+    elif h.get("from") is not None and h.get("to") is not None and h["to"] > t - HISTORY_MAX_DAYS * 86400:
+        s.history = {"from": h["from"], "to": h["to"]}
+    left = []
+    for p in old.active_people():
+        try:
+            np_ = add_person(s, p.name, p.code or None, t)
+        except ValueError:
+            np_ = add_person(s, p.name, None, t)
+            left.append(p.name)
+        np_.windows = json.loads(json.dumps(p.windows or []))
+    return s, secret, left
+
+
+def new_link(share: Share, t: Optional[float] = None, by: str = "panel") -> tuple[str, dict]:
+    """"New link" and "Turn on with a new link": the SAME share (id, settings, people,
+    history) under a newly made secret, so the old link and the old secret never work
+    again. People keep their codes (a code is tied to the share id, not the link), but
+    everything handed out under the old secret is dropped: sessions (people sign in
+    again), open passes, proven-home tokens and the pinned home (a home pastes the new
+    link and is pinned again; a co-owner stays named, so only that home can). The CALLER
+    signs it and writes the rollback guard's journal. Returns (secret, what was dropped)."""
+    t = now() if t is None else t
+    dropped = {"sessions": len(share.sessions), "homes": 1 if share.home_key else 0}
+    secret = new_secret()
+    while hmac.compare_digest(hash_secret(secret), share.secret_sha256):   # never the same, however unlikely
+        secret = new_secret()
+    share.secret, share.secret_sha256 = secret, hash_secret(secret)
+    share.sessions, share.passes = {}, {}
+    forget_home(share)
+    share.link_made = {"at": t, "by": by if by in ("panel", "switch", "restore") else "panel"}
+    return secret, dropped
+
+
+def renew_ended(share: Share, t: Optional[float] = None) -> list:
+    """Turning a share on from its switch: an end that passed starts again, as long as it
+    was; opens that were used up start again, as many as it had. Returns what changed."""
+    t = now() if t is None else t
+    did = []
+    if share.until is not None and share.until <= t:
+        span = share.until - (share.valid_from or share.created)
+        share.valid_from, share.until = t, t + max(span, 180.0)
+        did.append("until")
+    if share.max_uses is not None and share.uses >= share.max_uses:
+        share.max_uses = share.uses + max(1, share.max_uses)
+        share.passes = {}
+        did.append("max_uses")
+    return did
+
+
+BACK_ON = ("new", "same")
+
+
+def clean_back_on(raw: Any) -> str:
+    if raw not in BACK_ON:
+        raise ValueError("Choose a new link or the same link.")
+    return raw
+
+
+def clean_notify(raw: Any) -> Optional[str]:
+    """The notify service the new link may be sent to when the switch turns a share on:
+    `notify.<name>`, never the notification everyone in Home Assistant sees. ValueError."""
+    if raw in (None, ""):
+        return None
+    v = str(raw).strip().lower()
+    if not v.startswith("notify."):
+        v = "notify." + v
+    if not re.fullmatch(r"notify\.[a-z0-9_]{1,80}", v):
+        raise ValueError("Choose a notify service, like notify.mobile_app_your_phone.")
+    if v in ("notify.persistent_notification", "notify.send_message"):
+        raise ValueError("Every user of Home Assistant sees that one. Choose your own phone's notify service.")
+    return v
+
+
+def opens_left(share: Share) -> Optional[int]:
+    if share.max_uses is None:
+        return None
+    return max(0, share.max_uses - share.uses)
+
+
+# ------------------------------------------------------------------ ready-made shares
+PRESET_FORMAT = "xenia/ready-made/1"
+MAX_PRESETS = 50
+PRESET_HOURS_MAX = 24 * 3650
+
+
+def preset_from(share: Share, name: str, t: Optional[float] = None) -> dict:
+    """A ready-made share from any share: what it shares and how, and for how long,
+    never who. No link secret, no person, no code, no session and no home: each use
+    makes a new share with a new secret. Wi-Fi passwords are kept (owner side, like
+    the share's own) so a guest room still gets its network."""
+    name = (name or "").strip()[:80]
+    if not name:
+        raise ValueError("Give the ready-made share a name, for example Guest room.")
+    t = now() if t is None else t
+    dur: dict
+    if share.until is None:
+        dur = {"no_end": True}
+    else:
+        start = share.valid_from or share.created
+        dur = {"hours": max(0.05, min(PRESET_HOURS_MAX, round((share.until - start) / 3600.0, 2)))}
+    wins = []
+    for p in share.active_people():
+        if p.windows:
+            wins = json.loads(json.dumps(p.windows))
+            break
+    return {"v": PRESET_FORMAT, "id": new_id("r"), "name": name, "created": t, "edited": None,
+            "kind": share.kind,
+            "entities": [{"entity_id": e.entity_id, "reg_id": e.reg_id, "access": e.access,
+                          "clamp": json.loads(json.dumps(e.clamp or {})), "confirm": bool(e.confirm)}
+                         for e in share.entities],
+            "layout": json.loads(json.dumps(share.layout or [])),
+            "source": dict(share.source) if isinstance(share.source, dict) else None,
+            "dur": dur, "max_uses": share.max_uses, "auth": bool(share.auth), "windows": wins,
+            "public": bool(share.public), "limits": dict(share.limits or {}),
+            "history": dict(share.history) if (share.history or {}).get("hours") else {},
+            "allow_custom": bool(share.allow_custom), "opens_on": dict(share.opens_on or {}),
+            "presence": share.presence, "stats_only": dict(share.stats_only or {}),
+            "credentials": [dict(c) for c in (share.credentials or [])],
+            "home_only": bool(share.home_only), "address": dict(share.address or {})}
+
+
+def clean_preset_dur(raw: Any) -> dict:
+    """{"hours": n} or {"no_end": true}. ValueError."""
+    if not isinstance(raw, dict):
+        raise ValueError("Choose how long a share made from it lasts.")
+    if raw.get("no_end"):
+        return {"no_end": True}
+    h = raw.get("hours")
+    if isinstance(h, bool) or not _num(h) or not (0.05 <= float(h) <= PRESET_HOURS_MAX):
+        raise ValueError("Choose how long a share made from it lasts.")
+    return {"hours": round(float(h), 2)}
+
+
+def share_from_preset(p: dict, label: str, person: Optional[str], t: Optional[float] = None
+                      ) -> tuple[Share, str]:
+    """Using a ready-made share: exactly what the owner saved in it, as a new share with a
+    new secret. Nothing in the use itself can widen it: the only inputs are the name and,
+    when it asks for codes, the one person it is for. Raises ValueError."""
+    t = now() if t is None else t
+    label = (label or "").strip()[:80] or p.get("name") or "Share"
+    secret = new_secret()
+    d = p.get("dur") or {}
+    until = None if d.get("no_end") else t + float(d.get("hours") or 3) * 3600
+    ents = []
+    for e in p.get("entities") or []:
+        acc = e.get("access") if e.get("access") in ACCESS_LEVELS else ACCESS_VIEW
+        ents.append(Scoped(entity_id=e["entity_id"], access=acc, reg_id=e.get("reg_id"),
+                           clamp=json.loads(json.dumps(e.get("clamp") or {})), confirm=bool(e.get("confirm"))))
+    s = Share(id=new_id(), label=label, kind=p.get("kind") if p.get("kind") in KINDS else KIND_ANY,
+              entities=ents, secret_sha256=hash_secret(secret), secret=secret, created=t, valid_from=t,
+              until=until, max_uses=p.get("max_uses"), layout=json.loads(json.dumps(p.get("layout") or [])),
+              source=p.get("source") if isinstance(p.get("source"), dict) else None,
+              auth=bool(p.get("auth")), limits=clean_limits(p.get("limits")),
+              history=clean_history(p.get("history")), allow_custom=bool(p.get("allow_custom")),
+              home_only=bool(p.get("home_only")), address=clean_address(p.get("address")))
+    if p.get("public"):
+        make_public(s, p.get("limits"))
+    # Cleaned again like an owner's own input: a ready-made share on disk is never
+    # trusted further than the form would take it.
+    s.opens_on = dict(p.get("opens_on") or {})
+    s.presence = clean_presence(p.get("presence"))
+    s.stats_only = clean_stats(p.get("stats_only"))
+    s.credentials = clean_credentials([{k: v for k, v in c.items() if k != "id"}
+                                       for c in (p.get("credentials") or []) if isinstance(c, dict)])
+    if s.auth:
+        who = (person or "").strip()
+        if not who:
+            raise ValueError("This ready-made share asks for a code: type the name of the person it is for.")
+        add_person(s, who, None, t).windows = clean_windows(p.get("windows"))
+    check_public(s)
+    check_scoping(s)
+    return s, secret

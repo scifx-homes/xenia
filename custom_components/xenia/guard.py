@@ -8,7 +8,7 @@ from __future__ import annotations
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
-from .const import DOMAIN, ISSUE_KEY, ISSUE_RESTORED
+from .const import DOMAIN, ISSUE_KEY, ISSUE_NEW_LINKS, ISSUE_RESTORED
 
 
 def _date(at) -> str:
@@ -30,6 +30,17 @@ def sync_issues(hass: HomeAssistant, st) -> None:
                                                 "This home can't tell what changed after that date.")})
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_RESTORED)
+    # Until the owner turns the share off or makes another new link (or ignores the issue).
+    rk = [sid for sid in (r.get("rekeyed") or []) if sid in st.shares and st.shares[sid].revoked is None
+          and (st.shares[sid].link_made or {}).get("by") == "restore"]
+    if rk:
+        ir.async_create_issue(
+            hass, DOMAIN, ISSUE_NEW_LINKS, is_fixable=False, is_persistent=False,
+            severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_NEW_LINKS,
+            translation_placeholders={"date": _date(r.get("from")), "n": str(len(rk)),
+                                      "names": ", ".join(st.shares[sid].label for sid in rk)[:400]})
+    else:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_NEW_LINKS)
     if st.newer_events:
         ir.async_create_issue(hass, DOMAIN, ISSUE_KEY, is_fixable=False, severity=ir.IssueSeverity.ERROR,
                               translation_key=ISSUE_KEY,

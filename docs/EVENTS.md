@@ -30,7 +30,7 @@ A connection to another home's share changed status.
 | `link_id` | the connection |
 | `title` | its name here |
 | `home` | the other home's name |
-| `status` | `connecting`, `live`, `offline`; `this_old` or `other_old` when one of the two homes needs a newer Xenia (retried every 10 minutes); or why it ended: `revoked`, `expired`, `used_up`, `not_yet`, `signed_out`, `invalid`, `wrong_home`, `other_home`, `not_co_owner`, `home_only` |
+| `status` | `connecting`, `live`, `offline`; `this_old` or `other_old` when one of the two homes needs a newer Xenia (retried every 10 minutes); or why it ended: `revoked`, `expired`, `used_up`, `not_yet`, `signed_out`, `invalid`, `wrong_home`, `other_home`, `not_co_owner`, `home_only`, `new_link` (the other home made a new link: paste it to connect again) |
 | `was` | the status before |
 | `say` | one sentence for a person |
 
@@ -236,6 +236,8 @@ line in its history.
 | `restore_found` | Alerts | An older backup was restored: 1 share turned off again, 1 share paused until you confirm |
 | `revoked_again` | Alerts | Weekend sitter was turned off again after a restore |
 | `paused` | Alerts | Weekend sitter is paused until you confirm it |
+| `reopened` | Alerts | Weekend sitter was turned on again after a restore, as you had left it |
+| `new_link_restored` | Alerts | Weekend sitter got a new link after a restore, so no older link works. Give out the new link |
 | `over_budget` | Alerts | This month's activity is full: 120 opens and refusals were counted, not listed |
 | `created` | Owner changes | You created Weekend sitter |
 | `edited` | Owner changes | You changed Weekend sitter |
@@ -248,6 +250,24 @@ line in its history.
 | `person_windows` | Owner changes | You changed Sam's times on Weekend sitter |
 | `person_removed` | Owner changes | You removed Sam from Weekend sitter |
 | `confirmed` | Owner changes | You confirmed Weekend sitter after a restore |
+| `extended` | Owner changes | You extended Weekend sitter until Sat 05 Dec 18:00 |
+| `opens_added` | Owner changes | You added 5 opens to Weekend sitter |
+| `shared_again` | Owner changes | You shared Weekend sitter again as Weekend sitter (again) |
+| `copied` | Owner changes | You created Weekend sitter, copied from Weekend sitter |
+| `turned_on_again` | Owner changes | You turned Weekend sitter on again |
+| `turned_on_new_link` | Owner changes | You turned Weekend sitter on again with a new link; the old link no longer works |
+| `new_link` | Owner changes | You made a new link for Weekend sitter; the old link no longer works |
+| `switched_on` | Owner changes | The Weekend sitter share was turned on from its switch by Anna, with a new link |
+| `switched_off` | Owner changes | The Weekend sitter share was turned off from its switch by Anna |
+| `link_sent` | Notifications | The new link for Weekend sitter was sent with notify.mobile_app_anna |
+| `link_not_sent` | Alerts | The new link for Weekend sitter could not be sent with notify.mobile_app_anna; copy it from the Xenia panel |
+| `back_on_set` | Owner changes | You chose a new link for when Weekend sitter is turned back on |
+| `switch_shown` | Owner changes | You showed a switch for Weekend sitter that sends its new link with notify.mobile_app_anna |
+| `switch_hidden` | Owner changes | You took away the switch for Weekend sitter |
+| `preset_saved` | Owner changes | You saved Weekend sitter as the ready-made share Guest room |
+| `preset_changed` | Owner changes | You changed the ready-made share Guest room |
+| `preset_deleted` | Owner changes | You deleted the ready-made share Guest room |
+| `from_preset` | Owner changes | You shared Weekend sitter from the ready-made share Guest room |
 | `kit_made` | Owner changes | You made a recovery kit |
 | `kit_saved` | Owner changes | You confirmed the recovery kit is saved |
 | `key_rotated` | Owner changes | You replaced this home's key: the old one may be stolen |
@@ -266,6 +286,7 @@ line in its history.
 | `home_not_required` | Links between homes | Phones may use Weekend sitter again |
 | `home_rekeyed` | Links between homes | Jordan's home changed its key on Weekend sitter |
 | `peer_rekeyed` | Links between homes | Jordan's home changed its key; the link here follows it |
+| `link_refused` | Links between homes | Jordan's home made a new link for Grandma's lights, so the old one stopped here. Paste the new link to connect again |
 | `placed` | Actions | Sam (Jordan) placed a thing of Weekend sitter |
 | `place_shown` | Owner changes | You set how much of where things are Weekend sitter shows (none) |
 | `place_bound` | Owner changes | You changed where a thing is |

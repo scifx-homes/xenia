@@ -36,7 +36,8 @@ from homeassistant.helpers.storage import Store
 
 from . import grant as G
 from . import recovery as R
-from .const import ACTIVITY_STORE_KEY, DOMAIN, GUARD_FILE, KEY_STORE, LINK_STORE_KEY, STORE_KEY, STORE_VERSION
+from .const import (ACTIVITY_STORE_KEY, DOMAIN, GUARD_FILE, KEY_STORE, LINK_STORE_KEY, PRESET_STORE_KEY, STORE_KEY,
+                    STORE_VERSION)
 from .identity import authority_from_pubkey
 from .scifx_home import authority_of_record
 
@@ -87,6 +88,7 @@ class ShareStore:
         self.restore: Optional[dict] = None  # the last restore found, kept until the owner clears it
         self.newer_events: Optional[list] = None   # a longer key log the journal knew (key rolled back)
         self._deleted: dict[str, float] = {}
+        self._on_again: dict[str, float] = {}   # share id -> when the owner turned it on again
         self._in_backup: Optional[dict] = None
         self._flush_lock = asyncio.Lock()
         self._later = None
@@ -143,19 +145,43 @@ class ShareStore:
         guard = data.get("guard") or {}
         self.gen = int(data.get("gen") or 0)
         self.restore = guard.get("restore")
+        self._on_again = {k: float(v) for k, v in (guard.get("on_again") or {}).items()
+                          if isinstance(v, (int, float)) and not isinstance(v, bool)}
         if j is not None and j.get("authority") == self.authority:
             self._deleted = dict(j.get("deleted") or {})
             self.gen = max(self.gen, int(j.get("gen") or 0))
+            for k, v in (j.get("on_again") or {}).items():
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    self._on_again[k] = max(float(v), self._on_again.get(k, 0.0))
         plan = R.judge_restore(int(data.get("gen") or 0), data.get("in_backup"), data.get("saved_at"),
                                self.authority, self.events, self.shares, j)
         paused = {k: v for k, v in (guard.get("paused") or {}).items() if isinstance(v, dict)}
         if plan.restored:
             t = G.now()
+            # Only a share that still carries this home's signature is signed again here:
+            # one changed on disk stays refused, whatever the restore does to it.
+            pub = self.key.public_key()
+            good = {sid for sid in set(plan.revoke) | set(plan.reopen) | set(plan.rekey)
+                    if G.verify(pub, self.shares[sid])}
             for sid in plan.revoke:
                 s = self.shares[sid]
                 s.revoked = t
-                s.signature = G.sign(self.key, s)
+                if sid in good:
+                    s.signature = G.sign(self.key, s)
                 paused.pop(sid, None)
+            for sid in plan.reopen:
+                if sid not in good:
+                    continue
+                s = self.shares[sid]
+                s.revoked = None
+                s.signature = G.sign(self.key, s)
+            for sid in plan.rekey:
+                # The backup's secret is older than the one the owner left: a newly made
+                # one, so a link handed out before the new one never works again.
+                s = self.shares[sid]
+                G.new_link(s, t, by="restore")
+                if sid in good:
+                    s.signature = G.sign(self.key, s)
             for sid, n in (plan.uses or {}).items():
                 self.shares[sid].uses = max(self.shares[sid].uses, n)
             why = "key" if plan.key_rolled_back else "restored"
@@ -167,11 +193,17 @@ class ShareStore:
                 self.newer_events = j.get("events")
             self.restore = {"from": plan.since, "found": R.iso(t), "known": plan.known,
                             "revoked": list(plan.revoke), "paused": list(plan.pause), "lost": len(plan.lost),
+                            "reopened": list(plan.reopen), "rekeyed": list(plan.rekey),
                             "key_rolled_back": plan.key_rolled_back}
             self.log("restore_found", None, since=plan.since, known=plan.known, revoked=len(plan.revoke),
-                     paused=len(plan.pause), lost=len(plan.lost), key=plan.key_rolled_back or None)
+                     paused=len(plan.pause), lost=len(plan.lost), key=plan.key_rolled_back or None,
+                     reopened=len(plan.reopen) or None, rekeyed=len(plan.rekey) or None)
             for sid in plan.revoke:
                 self.log("revoked_again", sid, why="revoked after the restored backup was made")
+            for sid in plan.reopen:
+                self.log("reopened", sid, why="turned on again after the restored backup was made")
+            for sid in plan.rekey:
+                self.log("new_link_restored", sid, why="a new link was made after the restored backup")
             for sid in plan.pause:
                 self.log("paused", sid, why=why)
             _LOGGER.warning("Xenia: shares restored from %s: %d revoked again, %d control share(s) paused "
@@ -206,7 +238,8 @@ class ShareStore:
     def _data(self) -> dict:
         self.gen += 1
         data = {"shares": [s.to_dict() for s in self.shares.values()], "gen": self.gen,
-                "saved_at": R.iso(), "guard": {"paused": dict(self.paused), "restore": self.restore}}
+                "saved_at": R.iso(), "guard": {"paused": dict(self.paused), "restore": self.restore,
+                                               "on_again": dict(self._on_again)}}
         if self._in_backup:
             data["in_backup"] = dict(self._in_backup)
         return data
@@ -228,7 +261,8 @@ class ShareStore:
         async with self._flush_lock:
             data = self._data()
             await self._store.async_save(data)
-            j = R.journal(self.gen, self.authority, self.events, list(self.shares.values()), self._deleted)
+            j = R.journal(self.gen, self.authority, self.events, list(self.shares.values()), self._deleted,
+                          on_again={k: v for k, v in self._on_again.items() if k in self.shares})
             try:
                 await self.hass.async_add_executor_job(R.write_journal, self.guard_path, j)
             except OSError:
@@ -312,10 +346,58 @@ class ShareStore:
         if self.shares.pop(sid, None) is None:
             return False
         self.paused.pop(sid, None)
+        self._on_again.pop(sid, None)
         self._deleted[sid] = G.now()
         await self.async_flush()
         self._changed(sid)
         return True
+
+    async def async_turn_on_again(self, sid: str) -> Optional[G.Share]:
+        """"Turn on again": the SAME share, the same link, working again. An owner act of
+        its own, written to the rollback guard's journal with the shares, so a later
+        restore of a backup made while it was off brings it back on, and one made before
+        it was turned off does not turn it on. Raises ValueError."""
+        s = self.shares.get(sid)
+        if s is None:
+            return None
+        self._can_sign(s)
+        if s.revoked is None:
+            raise ValueError("This share is not turned off.")
+        s.revoked = None
+        s.signature = G.sign(self.key, s)
+        self._on_again[sid] = G.now()
+        await self.async_flush()
+        self._changed(sid)
+        return s
+
+    async def async_new_link(self, sid: str, turn_on: bool = False, by: str = "panel",
+                             renew: bool = False) -> tuple[G.Share, str, dict]:
+        """"New link" (turn_on False: a share that is on) and "Turn on with a new link"
+        (turn_on True: a share that was turned off; with `renew`, an end that passed or
+        opens used up start again, for the switch). The SAME share under a newly made
+        secret (grant.new_link). Written to the rollback guard's journal before it returns,
+        so a restore of an older backup never brings the old secret back; turning on is
+        kept as the owner's act like Turn on again. Raises ValueError."""
+        s = self.shares.get(sid)
+        if s is None:
+            raise ValueError("No such share.")
+        self._can_sign(s)
+        t = G.now()
+        if turn_on:
+            if s.revoked is None and not renew:
+                raise ValueError("This share is not turned off.")
+        elif s.revoked is not None:
+            raise ValueError("This share is turned off. Turn it on with a new link instead.")
+        secret, dropped = G.new_link(s, t, by)
+        if turn_on and s.revoked is not None:
+            s.revoked = None
+            self._on_again[sid] = t
+        dropped["renewed"] = G.renew_ended(s, t) if renew else []
+        s.edited = t
+        s.signature = G.sign(self.key, s)
+        await self.async_flush()
+        self._changed(sid)
+        return s, secret, dropped
 
     async def async_save_share(self, share: G.Share) -> None:
         """After the owner edits a share (scope, time, people, sign-in): sign it
@@ -606,6 +688,24 @@ class LinkStore:
 
     async def async_save(self) -> None:
         await self._store.async_save({"links": list(self.links.values())})
+
+
+class PresetStore:
+    """Ready-made shares (grant.preset_from): what to share and how, never who and never a
+    secret. Kept beside the shares in `.storage/xenia.presets`, private like them, for the
+    owner's Wi-Fi passwords."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._store: Store = Store(hass, STORE_VERSION, PRESET_STORE_KEY, private=True)
+        self.presets: dict[str, dict] = {}
+
+    async def async_load(self) -> None:
+        data = await self._store.async_load() or {}
+        self.presets = {p["id"]: p for p in data.get("presets", [])
+                        if isinstance(p, dict) and p.get("id") and p.get("v") == G.PRESET_FORMAT}
+
+    async def async_save(self) -> None:
+        await self._store.async_save({"presets": list(self.presets.values())})
 
 
 class ActivitySettings:

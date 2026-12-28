@@ -14,6 +14,7 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 from . import dashboard as D
 from . import grant as G
 from . import live as L
+from . import newlink as NL
 from . import view as V
 from .http import _authority
 from .const import DOMAIN
@@ -40,6 +41,9 @@ HISTORY = vol.Any(None, {vol.Optional("hours"): vol.Any(None, int),
 # announce-seam: quiet hours for spoken messages are a "22:00-07:00" text (grant.clean_limits checks it)
 LIMITS = vol.Any(None, {**{vol.Optional(k): vol.Any(None, bool, int) for k in G.LIMIT_KEYS if k != "announce_quiet"},
                         vol.Optional("announce_quiet"): vol.Any(None, vol.All(str, vol.Length(max=11)))})
+ADDRESS = vol.Any(None, {vol.Required("mode"): vol.In(G.ADDRESS_MODES),
+                         vol.Optional("url"): vol.Any(None, vol.All(str, vol.Length(max=G.MAX_ADDRESS + 20)))})
+LABEL = vol.All(str, vol.Length(min=1, max=80))
 
 
 def base_urls(hass: HomeAssistant) -> dict:
@@ -65,9 +69,14 @@ def _person_row(s: G.Share, p: G.Person) -> dict:
             "windows": list(p.windows or [])}
 
 
-def share_row(hass: HomeAssistant, st: Any, s: G.Share, base: str | None) -> dict:
+def share_row(hass: HomeAssistant, st: Any, s: G.Share, urls: Any) -> dict:
+    """One share for the panel. `urls` is `base_urls(hass)` (a plain base is taken as automatic)."""
+    if not isinstance(urls, dict):
+        urls = {"base": urls, "external": urls, "internal": None}
+    base, no_base = G.link_base(s, urls)
+    status = s.status()
     return {
-        "id": s.id, "label": s.label, "kind": s.kind, "status": s.status(),
+        "id": s.id, "label": s.label, "kind": s.kind, "status": status,
         "verified": st.verified(s),
         "entities": [{"entity_id": e.entity_id, "access": e.access, "clamp": dict(e.clamp or {}),
                       "confirm": bool(e.confirm),
@@ -91,7 +100,41 @@ def share_row(hass: HomeAssistant, st: Any, s: G.Share, base: str | None) -> dic
                           and not st.kit_saved()),
         "link": (G.make_link(base, s.id, s.secret)
                  if (base and s.secret and s.status(opening=False) == "active") else None),
+        "address": {"mode": (s.address or {}).get("mode") or "auto", "url": (s.address or {}).get("url"),
+                    "base": base, "say": no_base},
+        "outside": ({"at": G.iso(s.outside.get("at")), "https": bool(s.outside.get("https")),
+                     "by": s.outside.get("by")} if (s.outside or {}).get("at") else None),
+        "opens_left": G.opens_left(s),
+        # Issue #3: what turning it back on does, its own switch, and when its link was made new.
+        "back_on": s.back_on if s.back_on in G.BACK_ON else "new",
+        "switch": ({"on": True, "notify": s.switch_notify, "entity_id": _switch_entity(hass, s.id)}
+                   if s.switch else None),
+        "link_made": ({"at": G.iso(s.link_made.get("at")), "by": s.link_made.get("by")}
+                      if (s.link_made or {}).get("at") else None),
+        # The ways back for an ended share (section 3 of the 1.0.2 plan), never for one
+        # that failed its signature.
+        "back": _ways_back(st, s, status),
     }
+
+
+def _switch_entity(hass: HomeAssistant, sid: str) -> Optional[str]:
+    return er.async_get(hass).async_get_entity_id("switch", DOMAIN, f"share-switch-{sid}")
+
+
+def _ways_back(st: Any, s: G.Share, status: str) -> list:
+    if status in ("active", "not_yet") or not st.verified(s):
+        return []
+    if status == "revoked":
+        # Issue #3: a new link by default (the old one never works again); the same link
+        # first only when the owner chose it for this share. Share again always offered.
+        if s.back_on == "same":
+            return ["turn_on_again", "turn_on_new_link", "share_again"]
+        return ["turn_on_new_link", "turn_on_again", "share_again"]
+    if status == "expired":
+        return ["extend", "share_again"]
+    if status == "used_up":
+        return ["add_opens", "share_again"]
+    return ["share_again"]
 
 
 def _sensitive(s: G.Share) -> bool:
@@ -106,7 +149,7 @@ def _shown_row(hass: HomeAssistant, s: G.Share) -> dict:
 
 
 def _row(hass: HomeAssistant, s: G.Share) -> dict:
-    return share_row(hass, hass.data[DOMAIN]["store"], s, base_urls(hass)["base"])
+    return share_row(hass, hass.data[DOMAIN]["store"], s, base_urls(hass))
 
 
 def _with_cut(row: dict, ents: list[dict]) -> dict:
@@ -171,7 +214,7 @@ async def ws_info(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg
     conn.send_result(msg["id"], {
         "home": hass.config.location_name, "authority": st.authority, **urls, "scifx": scifx,
         "recovery": _recovery(hass, st),
-        "shares": [share_row(hass, st, s, urls["base"])
+        "shares": [share_row(hass, st, s, urls)
                    for s in sorted(st.shares.values(), key=lambda x: -x.created)],
         "links": _links_info(hass)})
 
@@ -212,6 +255,7 @@ async def ws_dashboards(hass: HomeAssistant, conn: websocket_api.ActiveConnectio
     vol.Optional("presence"): vol.Any(None, str),
     vol.Optional("stats_only"): STATS,
     vol.Optional("credentials"): CREDENTIALS,
+    vol.Optional("address"): ADDRESS,
 })
 @websocket_api.async_response
 async def ws_create(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -230,7 +274,8 @@ async def ws_create(hass: HomeAssistant, conn: websocket_api.ActiveConnection, m
                         layout=_layout(msg.get("layout"), scoped), source=msg.get("source"),
                         auth=bool(msg.get("auth")), limits=G.clean_limits(msg.get("limits")),
                         history=G.clean_history(msg.get("history")),
-                        allow_custom=bool(msg.get("allow_custom")))
+                        allow_custom=bool(msg.get("allow_custom")),
+                        address=G.clean_address(msg.get("address")))
         if msg.get("public"):
             if msg.get("auth") or msg.get("people"):
                 raise ValueError("A public link has no sign-in. Turn off public to ask for codes.")
@@ -269,6 +314,7 @@ async def ws_create(hass: HomeAssistant, conn: websocket_api.ActiveConnection, m
     vol.Optional("presence"): vol.Any(None, str),
     vol.Optional("stats_only"): STATS,
     vol.Optional("credentials"): CREDENTIALS,
+    vol.Optional("address"): ADDRESS,
 })
 @websocket_api.async_response
 async def ws_update(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
@@ -319,6 +365,9 @@ async def ws_update(hass: HomeAssistant, conn: websocket_api.ActiveConnection, m
         if "allow_custom" in msg:
             s.allow_custom = bool(msg["allow_custom"])
             changed.append("hacs_cards")
+        if "address" in msg:
+            s.address = G.clean_address(msg["address"])
+            changed.append("address")
         if msg.get("public") is True and not s.public:
             G.make_public(s, msg.get("limits") if "limits" in msg else s.limits)
             changed.append("public")
@@ -333,7 +382,7 @@ async def ws_update(hass: HomeAssistant, conn: websocket_api.ActiveConnection, m
         G.check_scoping(s)
         s.edited = G.now()
         s.sessions = live.sessions          # signed in meanwhile: keep them
-        s.uses, s.last_used = live.uses, live.last_used
+        s.uses, s.last_used, s.outside = live.uses, live.last_used, live.outside
         # Into the same object: open pages hold it and must see the edit.
         live.__dict__.update(s.__dict__)
         s = live
@@ -817,5 +866,434 @@ async def ws_guard_confirm(hass: HomeAssistant, conn: websocket_api.ActiveConnec
     conn.send_result(msg["id"], {"confirmed": done, **_recovery(hass, st)})
 
 
-COMMANDS = (ws_recovery, ws_kit_make, ws_kit_confirm, ws_rotate, ws_guard_confirm, ws_info, ws_dashboards, ws_create, ws_update, ws_person_add, ws_person_windows, ws_person_remove,
+# ------------------------------------------------------------------ can people reach you?
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "xenia/reach", vol.Optional("force"): bool,
+                                  vol.Optional("url"): vol.Any(None, vol.All(str, vol.Length(max=G.MAX_ADDRESS + 20)))})
+@websocket_api.async_response
+async def ws_reach(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """The address links carry, checked from this home (reach.py); with `url`, one's own
+    https address for a share (checked only once it is a valid one: never any other place)."""
+    from . import reach as RCH
+
+    async def run() -> None:
+        if msg.get("url"):
+            url = G.clean_custom_url(msg["url"])
+            conn.send_result(msg["id"], await RCH.async_check(hass, url, bool(msg.get("force"))))
+            return
+        conn.send_result(msg["id"], await RCH.async_home(hass, bool(msg.get("force"))))
+    await _guard(conn, msg, run)
+
+
+# ------------------------------------------------------------------ bring an ended share back
+def _until_from(msg: dict, t: float) -> tuple[bool, Optional[float]]:
+    """(given, until) from hours / until / no_end in a message."""
+    if msg.get("no_end"):
+        return True, None
+    if msg.get("until") is not None:
+        u = float(msg["until"])
+        if u <= t:
+            raise ValueError("Choose an end in the future.")
+        return True, u
+    if msg.get("hours"):
+        return True, t + float(msg["hours"]) * 3600
+    return False, None
+
+
+def _usable(st: Any, s: Optional[G.Share]) -> G.Share:
+    if s is None:
+        raise ValueError("No such share.")
+    if not st.verified(s):
+        raise ValueError("This share was changed outside Home Assistant, so it can't be brought back. "
+                         "Make a new one.")
+    return s
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "xenia/extend", vol.Required("share_id"): str,
+    vol.Optional("hours"): HOURS, vol.Optional("no_end"): bool,
+    vol.Optional("until"): vol.Any(None, vol.Coerce(float)),
+    vol.Optional("add_opens"): vol.All(int, vol.Range(min=1, max=100000)),
+})
+@websocket_api.async_response
+async def ws_extend(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Extend (a new end) and Add opens: the SAME share and link work again, with its
+    people, codes and the home on its link. Not for a share that was turned off."""
+    async def run() -> None:
+        st = hass.data[DOMAIN]["store"]
+        s = _usable(st, st.shares.get(msg["share_id"]))
+        if s.revoked is not None:
+            raise ValueError("This share was turned off. Share it again (a new link), or turn it on again.")
+        t = G.now()
+        given, until = _until_from(msg, t)
+        n = msg.get("add_opens")
+        if not given and not n:
+            raise ValueError("Choose a new end, or how many more opens.")
+        if s.co_owner and (n or (given and until is not None)):
+            raise ValueError("A co-owner share has no end and no count.")
+        live, s = s, G.Share.from_dict(s.to_dict())
+        if given:
+            s.until = until
+        if n:
+            if s.max_uses is None:
+                raise ValueError("This share has no limit on opens.")
+            s.max_uses = max(s.max_uses, s.uses) + n
+        G.check_scoping(s)
+        s.edited = t
+        s.sessions, s.uses, s.last_used, s.outside = live.sessions, live.uses, live.last_used, live.outside
+        live.__dict__.update(s.__dict__)
+        s = live
+        await st.async_save_share(s)
+        if given:
+            st.log("extended", s.id, until=G.iso(until) if until else None, no_end=True if until is None else None)
+        if n:
+            st.log("opens_added", s.id, opens=n, max_uses=s.max_uses)
+        await L.warm(hass, [s])
+        conn.send_result(msg["id"], _row(hass, s))
+    await _guard(conn, msg, run)
+
+
+def _resolve(hass: HomeAssistant, ents: list[G.Scoped]) -> tuple[list[G.Scoped], list[str]]:
+    """Devices of an older share or a ready-made one, where they answer today: followed by
+    their registry id through a rename, left out (and named) when gone from Home Assistant."""
+    reg = er.async_get(hass)
+    out, gone, seen = [], [], set()
+    for e in ents:
+        eid = e.entity_id
+        entry = reg.entities.get_entry(e.reg_id) if e.reg_id else None
+        if entry is not None:
+            eid = entry.entity_id
+        elif e.reg_id or (reg.async_get(eid) is None and hass.states.get(eid) is None):
+            # Its registry entry is gone: deleted. A new device that took the same
+            # name later is never shared in its place.
+            gone.append(e.label or eid.split(".", 1)[-1].replace("_", " ").capitalize())
+            continue
+        if eid in seen:
+            continue
+        seen.add(eid)
+        e.entity_id = eid
+        e.reg_id = entry.id if entry is not None else (reg.async_get(eid).id if reg.async_get(eid) else None)
+        e.clamp = G.clean_clamp(eid, e.clamp)
+        out.append(e)
+    if not out:
+        raise ValueError("None of its devices are in Home Assistant any more. Make a new share.")
+    return out[:MAX_ENTITIES], gone
+
+
+def _check_opens_on(hass: HomeAssistant, s: G.Share) -> None:
+    o = s.opens_on or {}
+    if o.get("entity_id"):
+        st_ = hass.states.get(o["entity_id"])
+        if st_ is None and er.async_get(hass).async_get(o["entity_id"]) is None:
+            # Never dropped: without its condition the share would control at all times.
+            raise ValueError(f"The device it opens on ({o.get('label') or o['entity_id']}) is no longer in "
+                             "Home Assistant. Make a new share.")
+        else:
+            s.opens_on = G.clean_opens_on({"entity_id": o["entity_id"], "state": o.get("state")},
+                                          st_.name if st_ else None)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "xenia/share_again", vol.Required("share_id"): str,
+    vol.Optional("label"): LABEL, vol.Optional("hours"): HOURS, vol.Optional("no_end"): bool,
+    vol.Optional("until"): vol.Any(None, vol.Coerce(float)),
+})
+@websocket_api.async_response
+async def ws_share_again(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Share again: a new share with the same settings and a NEW link (grant.again_from).
+    The old share stays exactly as it was: its link never works again."""
+    async def run() -> None:
+        st = hass.data[DOMAIN]["store"]
+        old = _usable(st, st.shares.get(msg["share_id"]))
+        if old.status() in ("active", "not_yet"):
+            raise ValueError("This share is still on. Share again is for a share that has ended.")
+        t = G.now()
+        given, until = _until_from(msg, t)
+        if not given:
+            span = (old.until - (old.valid_from or old.created)) if old.until else None
+            until = t + max(span, 180.0) if span else None
+        new, _secret, left = G.again_from(old, msg.get("label") or old.label, t, until)
+        new.created_by = conn.user.id if conn.user else None
+        new.entities, gone = _resolve(hass, new.entities)
+        new.layout = _layout(new.layout, new.entities)
+        _check_opens_on(hass, new)
+        G.check_public(new)
+        G.check_scoping(new)
+        await st.async_create(new)
+        st.log("shared_again", old.id, again=new.id)
+        st.log("copied", new.id, copy_of=old.id, entities=len(new.entities), until=G.iso(until),
+               people=len(new.people) or None, left_out=len(gone) or None)
+        await L.warm(hass, [new])
+        conn.send_result(msg["id"], {**_row(hass, new), "left_out": gone, "new_codes": left})
+    await _guard(conn, msg, run)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "xenia/turn_on_again", vol.Required("share_id"): str,
+                                  vol.Required("sure"): True})
+@websocket_api.async_response
+async def ws_turn_on_again(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Turn on again (the panel warns first): the same link works again, for everyone who
+    still has it. Written to the rollback guard's journal (store.async_turn_on_again)."""
+    async def run() -> None:
+        st = hass.data[DOMAIN]["store"]
+        s = _usable(st, st.shares.get(msg["share_id"]))
+        s = await st.async_turn_on_again(s.id)
+        st.log("turned_on_again", s.id, status=s.status())
+        await L.warm(hass, [s])
+        conn.send_result(msg["id"], _row(hass, s))
+    await _guard(conn, msg, run)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "xenia/new_link", vol.Required("share_id"): str,
+                                  vol.Required("sure"): True})
+@websocket_api.async_response
+async def ws_new_link(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """New link (the panel asks first: "Anyone using the old link will be shut out"): the
+    same share stays on under a newly made secret; the old link stops working at once."""
+    async def run() -> None:
+        st = hass.data[DOMAIN]["store"]
+        s = _usable(st, st.shares.get(msg["share_id"]))
+        s = await NL.async_new_link(hass, s.id, turn_on=False, by="panel", user=conn.user)
+        conn.send_result(msg["id"], _row(hass, s))
+    await _guard(conn, msg, run)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "xenia/turn_on_new_link", vol.Required("share_id"): str})
+@websocket_api.async_response
+async def ws_turn_on_new_link(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Turn on with a new link: the SAME share (its card, settings, people and history)
+    on again under a newly made secret. The old link never works again."""
+    async def run() -> None:
+        st = hass.data[DOMAIN]["store"]
+        s = _usable(st, st.shares.get(msg["share_id"]))
+        s = await NL.async_new_link(hass, s.id, turn_on=True, by="panel", user=conn.user)
+        conn.send_result(msg["id"], _row(hass, s))
+    await _guard(conn, msg, run)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): "xenia/share_options", vol.Required("share_id"): str,
+    vol.Optional("back_on"): vol.In(G.BACK_ON),
+    vol.Optional("switch"): bool,
+    vol.Optional("switch_notify"): vol.Any(None, vol.All(str, vol.Length(max=100))),
+})
+@websocket_api.async_response
+async def ws_share_options(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """"When this share is turned back on" (a new link or the same link) and "Show a switch
+    for this share" (off unless the owner turns it on, per share), with where the switch
+    may send the new link. Allowed on a share that is off, too."""
+    async def run() -> None:
+        st = hass.data[DOMAIN]["store"]
+        s = _usable(st, st.shares.get(msg["share_id"]))
+        if "switch" in msg and msg["switch"] and s.co_owner:
+            raise ValueError("A co-owner share can't have a switch: it has no end and is not turned on and off.")
+        notify = G.clean_notify(msg.get("switch_notify")) if "switch_notify" in msg else s.switch_notify
+        if notify and not hass.services.has_service("notify", notify.split(".", 1)[1]):
+            raise ValueError(f"There is no {notify} in Home Assistant. Choose one from the list.")
+        before = (s.back_on, s.switch, s.switch_notify)
+        if "back_on" in msg:
+            s.back_on = G.clean_back_on(msg["back_on"])
+        if "switch" in msg:
+            s.switch = bool(msg["switch"])
+        s.switch_notify = notify if s.switch else None
+        if (s.back_on, s.switch, s.switch_notify) != before:
+            await st.async_save_share(s)
+            if s.back_on != before[0]:
+                st.log("back_on_set", s.id, back_on=s.back_on)
+            if s.switch != before[1]:
+                st.log("switch_shown" if s.switch else "switch_hidden", s.id)
+            elif s.switch and s.switch_notify != before[2]:
+                st.log("switch_shown", s.id, notify=s.switch_notify or "none")
+        conn.send_result(msg["id"], _row(hass, s))
+    await _guard(conn, msg, run)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "xenia/notify_services"})
+@websocket_api.callback
+def ws_notify_services(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """The notify services the switch may send a new link to (never the one every user sees)."""
+    out = []
+    for name in sorted(hass.services.async_services().get("notify", {})):
+        try:
+            out.append(G.clean_notify("notify." + name))
+        except ValueError:
+            continue
+    conn.send_result(msg["id"], {"services": out})
+
+
+# ------------------------------------------------------------------ ready-made shares
+def _presets(hass: HomeAssistant):
+    return hass.data[DOMAIN]["presets"]
+
+
+def preset_row(hass: HomeAssistant, p: dict) -> dict:
+    """A ready-made share for the panel: what it shares in words, never a secret."""
+    ents = []
+    for e in p.get("entities") or []:
+        st_ = hass.states.get(e["entity_id"])
+        ents.append({"entity_id": e["entity_id"], "access": e.get("access"),
+                     "name": st_.name if st_ else e["entity_id"].split(".", 1)[-1].replace("_", " ").capitalize()})
+    d = p.get("dur") or {}
+    return {"id": p["id"], "name": p.get("name"), "created": G.iso(p.get("created")), "edited": G.iso(p.get("edited")),
+            "entities": ents, "hours": d.get("hours"), "no_end": bool(d.get("no_end")),
+            "max_uses": p.get("max_uses"), "auth": bool(p.get("auth")), "public": bool(p.get("public")),
+            "wifi": [c.get("ssid") for c in p.get("credentials") or []], "windows": list(p.get("windows") or []),
+            "address": {"mode": (p.get("address") or {}).get("mode") or "auto",
+                        "url": (p.get("address") or {}).get("url")}}
+
+
+def _list_presets(hass: HomeAssistant) -> list:
+    return [preset_row(hass, p) for p in sorted(_presets(hass).presets.values(),
+                                                key=lambda x: (x.get("name") or "").lower())]
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "xenia/presets"})
+@websocket_api.async_response
+async def ws_presets(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    conn.send_result(msg["id"], {"presets": _list_presets(hass)})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "xenia/preset_save", vol.Required("share_id"): str,
+                                  vol.Required("name"): LABEL, vol.Optional("replace"): str})
+@websocket_api.async_response
+async def ws_preset_save(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Save as ready-made, from any share (on or ended): what and how, never who."""
+    async def run() -> None:
+        st = hass.data[DOMAIN]["store"]
+        ps = _presets(hass)
+        s = _usable(st, st.shares.get(msg["share_id"]))
+        if s.co_owner:
+            raise ValueError("A co-owner share is between two homes; it can't be made ready-made.")
+        p = G.preset_from(s, msg["name"])
+        if msg.get("replace"):
+            was = ps.presets.get(msg["replace"])
+            if was is None:
+                raise ValueError("No such ready-made share.")
+            p["id"], p["created"], p["edited"] = was["id"], was.get("created"), G.now()
+        elif len(ps.presets) >= G.MAX_PRESETS:
+            raise ValueError(f"You have {G.MAX_PRESETS} ready-made shares. Delete one first.")
+        ps.presets[p["id"]] = p
+        await ps.async_save()
+        st.log("preset_saved", s.id, preset=p["name"])
+        conn.send_result(msg["id"], {"preset": preset_row(hass, p), "presets": _list_presets(hass)})
+    await _guard(conn, msg, run)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "xenia/preset_update", vol.Required("preset_id"): str,
+                                  vol.Optional("name"): LABEL,
+                                  vol.Optional("hours"): HOURS, vol.Optional("no_end"): bool})
+@websocket_api.async_response
+async def ws_preset_update(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Rename a ready-made share, or change how long shares made from it last. What it
+    shares changes only by saving a share over it (`preset_save` with `replace`)."""
+    async def run() -> None:
+        ps = _presets(hass)
+        p = ps.presets.get(msg["preset_id"])
+        if p is None:
+            raise ValueError("No such ready-made share.")
+        if "name" in msg:
+            if not msg["name"].strip():
+                raise ValueError("Give the ready-made share a name.")
+            p["name"] = msg["name"].strip()[:80]
+        if msg.get("no_end") or msg.get("hours"):
+            p["dur"] = G.clean_preset_dur({"no_end": True} if msg.get("no_end") else {"hours": msg["hours"]})
+        p["edited"] = G.now()
+        await ps.async_save()
+        hass.data[DOMAIN]["store"].log("preset_changed", None, preset=p["name"])
+        conn.send_result(msg["id"], {"preset": preset_row(hass, p), "presets": _list_presets(hass)})
+    await _guard(conn, msg, run)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "xenia/preset_delete", vol.Required("preset_id"): str})
+@websocket_api.async_response
+async def ws_preset_delete(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Delete a ready-made share. Shares already made from it stay as they are."""
+    ps = _presets(hass)
+    p = ps.presets.pop(msg["preset_id"], None)
+    if p is None:
+        conn.send_error(msg["id"], "not_found", "No such ready-made share.")
+        return
+    await ps.async_save()
+    hass.data[DOMAIN]["store"].log("preset_deleted", None, preset=p.get("name"))
+    conn.send_result(msg["id"], {"presets": _list_presets(hass)})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "xenia/preset_use", vol.Required("preset_id"): str,
+                                  vol.Required("name"): LABEL})
+@websocket_api.async_response
+async def ws_preset_use(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Using a ready-made share: pick it, type a name, Share. The only inputs are the
+    ready-made share and the name (the share's name, and the person's when it asks for a
+    code): nothing in this message can add a device, raise an access, or lift a limit."""
+    async def run() -> None:
+        st = hass.data[DOMAIN]["store"]
+        p = _presets(hass).presets.get(msg["preset_id"])
+        if p is None:
+            raise ValueError("No such ready-made share.")
+        typed = msg["name"].strip()
+        if not typed:
+            raise ValueError("Type a name.")
+        pname = (p.get("name") or "").strip()
+        label = typed if not pname or typed.lower().startswith(pname.lower()) else f"{pname}: {typed}"
+        new, _secret = G.share_from_preset(p, label[:80], typed)
+        new.created_by = conn.user.id if conn.user else None
+        new.entities, gone = _resolve(hass, new.entities)
+        new.layout = _layout(new.layout, new.entities)
+        _check_opens_on(hass, new)
+        G.check_public(new)
+        G.check_scoping(new)
+        await st.async_create(new)
+        st.log("from_preset", new.id, preset=p.get("name"), entities=len(new.entities), until=G.iso(new.until),
+               people=len(new.people) or None, left_out=len(gone) or None)
+        await L.warm(hass, [new])
+        conn.send_result(msg["id"], {**_row(hass, new), "left_out": gone})
+    await _guard(conn, msg, run)
+
+
+# ------------------------------------------------------------------ the receiving side
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "xenia/link_retry", vol.Required("link_id"): str})
+@websocket_api.async_response
+async def ws_link_retry(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Try an ended connection again now (the other home may have extended it or turned it
+    on again); it also tries again by itself, more and more slowly."""
+    rt = hass.data[DOMAIN]["links"].get(msg["link_id"])
+    if rt is None:
+        conn.send_error(msg["id"], "not_found", "No such connection.")
+        return
+    rt.retry_now()
+    conn.send_result(msg["id"], {"ok": True, "status": rt.status})
+
+
+# ------------------------------------------------------------------ the panel's own failures
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "xenia/panel_error",
+                                  vol.Required("what"): vol.All(str, vol.Length(max=120)),
+                                  vol.Required("text"): vol.All(str, vol.Length(max=500)),
+                                  vol.Optional("detail"): vol.All(str, vol.Length(max=1000)),
+                                  vol.Optional("tab"): vol.All(str, vol.Length(max=20))})
+@websocket_api.callback
+def ws_panel_error(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
+    """What the panel showed as a failure, for the log: debug level, so it is there when
+    someone turns on debug logging for Xenia and is silent otherwise."""
+    _LOGGER.debug("Panel (%s tab): %s: %s. Raw error: %s", msg.get("tab") or "?", msg["what"], msg["text"],
+                  msg.get("detail") or "-")
+    conn.send_result(msg["id"], {"ok": True})
+
+
+COMMANDS = (ws_panel_error, ws_reach, ws_extend, ws_share_again, ws_turn_on_again, ws_new_link, ws_turn_on_new_link, ws_share_options,
+            ws_notify_services, ws_presets, ws_preset_save, ws_preset_update,
+            ws_preset_delete, ws_preset_use, ws_link_retry, ws_recovery, ws_kit_make, ws_kit_confirm, ws_rotate, ws_guard_confirm, ws_info, ws_dashboards, ws_create, ws_update, ws_person_add, ws_person_windows, ws_person_remove,
             ws_revoke, ws_delete, ws_ledger, ws_connect, ws_disconnect, ws_received, ws_history, ws_link_option, ws_export)

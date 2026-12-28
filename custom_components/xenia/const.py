@@ -8,12 +8,15 @@ STORE_VERSION = 1
 STORE_KEY = "xenia.shares"
 LINK_STORE_KEY = "xenia.links"
 ACTIVITY_STORE_KEY = "xenia.activity"
+PRESET_STORE_KEY = "xenia.presets"
 KEY_STORE = "xenia.key"
 # The rollback guard (recovery.py). In `backups/` because Home Assistant restores everything
 # EXCEPT that folder (homeassistant/backup_restore.py, KEEP_BACKUPS), so it outlives a restore.
 GUARD_FILE = "backups/.xenia-guard.json"
 ISSUE_RESTORED = "restored"
 ISSUE_KEY = "key_rolled_back"
+ISSUE_REACH = "links_cannot_open"
+ISSUE_NEW_LINKS = "new_links_restored"
 
 URL_STATIC = "/xenia-static"
 PANEL_URL = "xenia"

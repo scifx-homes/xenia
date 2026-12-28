@@ -328,9 +328,26 @@ s, p, tok, lv = fresh()
 s.home_only = True
 s.home_key = "aa" * 32
 ck("still: the owner now requires the home -> home_only", I.judge_still(s, lv, T0 + 5) == "home_only")
+# 1.0.2: a new link ends a live view started on the old one, with or without sign-in
+for _auth in (False, True):
+    s, p, tok, lv = fresh("talk" if _auth else "watch", auth=_auth)
+    lv.link = s.secret_sha256
+    ck("still: on the share's own link it goes on (%s)" % ("codes" if _auth else "no codes"),
+       I.judge_still(s, lv, T0 + 5) is None)
+    G.new_link(s, T0 + 2)
+    ck("still: New link ends it -> new_link (%s)" % ("codes" if _auth else "no codes"),
+       I.judge_still(s, lv, T0 + 5) == "new_link")
+s, p, tok, lv = fresh()
+lv.link = s.secret_sha256
+s.revoked = T0 + 1
+G.new_link(s, T0 + 2)
+s.revoked = None
+ck("still: Turn on with a new link does not bring back a view from before -> new_link",
+   I.judge_still(s, lv, T0 + 5) == "new_link")
+ck("still: the new link's sentence says so", "new link" in I.say("new_link"))
 ck("still: every end reason has a sentence", all(I.say(c) for c in (
     "revoked", "expired", "paused", "out_of_scope", "no_talk", "signed_out", "outside_window", "silent",
-    "time_up", "home_only", "closed", "camera_gone", "replaced")))
+    "time_up", "home_only", "closed", "camera_gone", "replaced", "new_link")))
 
 
 # ================================================================== 8. teardown through the Intercom

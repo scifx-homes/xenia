@@ -284,6 +284,30 @@ G.remove_person(auth_s, sam.id)
 gone = bk.sweep(shares)
 ck("drop: removing a person ends all their devices",
    len(gone) == P.PER_PERSON and all(w == "person_removed" for _, w in gone) and not bk.of_share(auth_s.id))
+# 1.0.2: a new link ends what was turned on under the old one, with or without codes
+nl = share()
+nb = P.Book()
+n1, _ = nb.add(nl, None, None, sub("nl1"))
+ck("new link: a subscription carries a tag of its link, never the secret or its hash",
+   n1.get("link") == P.link_tag(nl) and nl.secret_sha256 not in json.dumps(n1))
+ck("new link: kept while the share is on its own link", nb.sweep({nl.id: nl}) == [])
+G.new_link(nl)
+ck("new link: New link ends a code-less device's notifications",
+   [w for _, w in nb.sweep({nl.id: nl})] == ["new_link"] and not nb.of_share(nl.id))
+n2, _ = nb.add(nl, None, None, sub("nl2"))
+ck("new link: a phone that turns them on again on the new link is kept", nb.sweep({nl.id: nl}) == [])
+old_rec = dict(n2)
+old_rec.pop("link")
+ck("new link: a subscription from 1.0.1 (no tag) is not dropped by itself", P.why_drop(nl, old_rec) is None)
+na = share(auth=True)
+pna = G.add_person(na, "Robin", "12345678")
+tna, _ = G.sign_in(na, "12345678")
+nab = P.Book()
+nab.add(na, pna, G.hash_session(tna), sub("na1"))
+G.new_link(na)
+ck("new link: a signed-in device's notifications end too",
+   [w for _, w in nab.sweep({na.id: na})] in (["new_link"], ["signed_out"]) and not nab.of_share(na.id))
+
 # share asks for codes later
 ob2 = P.Book()
 s2 = share()

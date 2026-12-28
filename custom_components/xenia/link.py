@@ -61,7 +61,8 @@ STATUS_SAYS = {
     "expired": "This share has ended.",
     "used_up": "This share has been used as many times as allowed.",
     "not_yet": "This share is not open yet.",
-    "invalid": "The link is no longer valid.",
+    "invalid": "The link is no longer valid. If the other home made a new link, paste the new one here.",
+    "new_link": "The other home made a new link for this share. Ask them for it and paste it here.",
     "wrong_home": "A different Home Assistant answered at that address. Stopped for safety.",
     "signed_out": "The other home signed this connection out. Connect again with a new code.",
     "this_old": "The other home speaks a newer Xenia protocol than this one. Update Xenia here.",
@@ -71,6 +72,16 @@ STATUS_SAYS = {
     "home_only": "The owner requires the home this link was given to, and this home could not prove it is.",
 }
 WAIT_FOR_UPDATE = {"this_old", "other_old"}   # not final: retried slowly, with a notice
+# Ended in a way the owner can undo (Extend, Add opens, Turn on again): shown as ended, and
+# tried again more and more slowly, so the link comes back by itself when the owner brings
+# the share back. A link the owner shared again under a new one stays dead: only the new
+# link, pasted here, works.
+COMEBACK = {"revoked", "expired", "used_up"}
+COMEBACK_FIRST = 120.0          # first try after it ended
+COMEBACK_MAX = 1800.0           # tries at most this far apart for the first days
+COMEBACK_SLOW_AFTER = 3 * 86400
+COMEBACK_SLOW = 6 * 3600.0      # after that, four times a day
+COMEBACK_STOP = 30 * 86400      # and not at all after a month ("Try again" still works)
 
 # What this home accepts from another, whatever it sends.
 MAX_BODY = 4_000_000        # one reply
@@ -82,7 +93,7 @@ MAX_ATTRS = 64              # attributes of one shared thing
 MAX_LIST = 100              # items in one attribute list (modes, options)
 REFRESH_EVERY = 5.0         # at most one full read per this many seconds, however often `changed` comes
 FINAL = {"revoked", "expired", "used_up", "invalid", "wrong_home", "signed_out", "other_home", "not_co_owner",
-         "home_only"}
+         "home_only", "new_link"}
 # The kinds that arrive with only these attributes, whatever else the other home sends.
 _COMMON = ("friendly_name", "icon", "device_class", "supported_features")
 DOMAIN_ATTRS = {
@@ -343,6 +354,11 @@ async def prove(hass: HomeAssistant, base: str, sid: str, secret: str, pre: dict
     status, rh, raw = await _send(hass, "post", _url(base, sid, "home"), h, data)
     got = _parse(raw)
     if "X-Scifx-Mac" not in rh:
+        if got.get("code") == "unknown" and G.check_not_here_proof(owner, sid, nonce, chal, pub, got.get("not_here")):
+            # The owner's key says, for this nonce and challenge, that the link is not
+            # valid there (a new link was made, or the share is gone): believed, in our
+            # words. Pasting it says so as before; a running link stops ("invalid").
+            raise LinkError("unknown", G.Refused("unknown").say)
         # Refused before the other home could check the secret: anyone at the address
         # can send this, so it is not believed as final (the link keeps trying).
         raise Unproven(got.get("code") or "invalid", got.get("say"))
@@ -396,6 +412,7 @@ class LinkRuntime:
         self._entity_listeners: dict[str, Callable[[], None]] = {}
         self._last_refresh = 0.0
         self._said_full = False
+        self._wake = asyncio.Event()
 
     @property
     def signal_new(self) -> str:
@@ -475,17 +492,46 @@ class LinkRuntime:
         self.link["pass"] = self.pass_token
         await self._save_link()
 
+    def retry_now(self) -> None:
+        """Try again at once (the panel's "Try again"): wakes a waiting link, or starts
+        one that stopped."""
+        if self._task is None or self._task.done():
+            self.start()
+        else:
+            self._wake.set()
+
+    async def _wait(self, secs: float) -> None:
+        self._wake.clear()
+        try:
+            await asyncio.wait_for(self._wake.wait(), secs)
+        except asyncio.TimeoutError:
+            pass
+
     async def _run(self) -> None:
         delay = 2.0
+        ended_at: Optional[float] = None
+        later = COMEBACK_FIRST
         while True:
             try:
                 await self._session()
-                delay = 2.0
+                delay, ended_at, later = 2.0, None, COMEBACK_FIRST
             except Unproven as err:
                 # Nothing proved it came from the other home: offline, tried again.
                 _LOGGER.debug("Xenia link %s: unproven refusal %s", self.title, err.code)
                 self._set_status("offline")
             except LinkError as err:
+                if err.code in COMEBACK:
+                    if err.say:
+                        _LOGGER.info("Xenia link %s ended (%s): %s", self.title, err.code, clip(err.say, 80))
+                    # Our own sentence, never the other home's: it lands in a repair notice.
+                    self._set_status(err.code)
+                    now = time.time()
+                    ended_at = ended_at or now
+                    if now - ended_at > COMEBACK_STOP:
+                        return
+                    await self._wait(later if now - ended_at < COMEBACK_SLOW_AFTER else COMEBACK_SLOW)
+                    later = min(later * 2, COMEBACK_MAX)
+                    continue
                 if err.code in FINAL or err.code in ("bad_secret", "unknown", "sign_in"):
                     code = {"bad_secret": "invalid", "unknown": "invalid",
                             "sign_in": "signed_out"}.get(err.code, err.code)
@@ -493,6 +539,14 @@ class LinkRuntime:
                         _LOGGER.info("Xenia link %s ended (%s): %s", self.title, code, clip(err.say, 80))
                     # Our own sentence, never the other home's: it lands in a repair notice.
                     self._set_status(code)
+                    if code in ("invalid", "new_link"):
+                        # A plain refusal, said once and not tried again: a new link made by
+                        # the owner never lets the old one back in (only the new link, pasted
+                        # here, connects).
+                        st = self.hass.data.get(DOMAIN, {}).get("store")
+                        if st is not None:
+                            st.log("link_refused", None, link=self.id, title=self.title,
+                                   home=self.link.get("peer_authority"), code=code)
                     return
                 if err.code in WAIT_FOR_UPDATE:
                     self._set_status(err.code)
@@ -507,9 +561,9 @@ class LinkRuntime:
             except Exception:  # noqa: BLE001 - whatever the other home sent, keep going
                 _LOGGER.warning("Xenia link %s: unexpected reply, retrying", self.title, exc_info=True)
                 self._set_status("offline")
-            if self.status in FINAL:
+            if self.status in FINAL and self.status not in COMEBACK:
                 return
-            await asyncio.sleep(delay)
+            await self._wait(delay)
             delay = min(delay * 2, 60.0)
 
     async def _get(self, route: str, query: Optional[dict] = None, timeout: float = 20) -> dict:

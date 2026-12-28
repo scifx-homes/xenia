@@ -699,7 +699,7 @@
     try { res = await fetch(apiUrl('/snapshot?entity=' + encodeURIComponent(eid)), apiInit('GET')); } catch { note.textContent = 'No connection.'; return; }
     if (!res.ok) {
       let say = 'The camera did not answer.';
-      try { const b = await res.json(); if (b && b.say) say = b.say; } catch { /* not JSON */ }
+      try { const b = await res.json(); if (b && typeof b.say === 'string' && b.say) say = b.say; } catch { /* not JSON */ }
       note.textContent = say;
       return;
     }
@@ -729,7 +729,7 @@
     const show = h('button', { type: 'button', class: 'btn primary', text: 'Show password and QR' });
     show.addEventListener('click', async () => {
       const r = await api('/credential?id=' + encodeURIComponent(c.id));
-      if (r.status !== 200 || !r.body.ok) { toast(r.body.say || 'That did not work. Try again.'); return; }
+      if (r.status !== 200 || !r.body.ok) { toast(typeof r.body.say === 'string' && r.body.say ? r.body.say : 'That did not work. Try again.'); return; }
       const qr = h('div', { class: 'wifi-qr' });
       // As a picture, never as markup: an SVG in an <img> cannot run anything.
       if (r.body.qr_svg) qr.append(h('img', { src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(r.body.qr_svg), alt: 'Join code' }));

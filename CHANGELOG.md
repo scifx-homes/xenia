@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.0.2 — from the first users
+
+### Every way to share, switch and renew a link
+
+The heart of this release. A share and its link are now separate: switch a share on and off, renew it or change its link without rebuilding it. A link that stopped working never comes back by itself. Full page: [docs/SHARE-OPTIONS.md](docs/SHARE-OPTIONS.md).
+
+| Situation | Option | The link |
+|---|---|---|
+| Its end passed | **Extend** | The same link works again |
+| Its opens were used up | **Add opens** | The same link works again |
+| You turned it off | **Turn on with a new link** (main button) | A new link, same share, settings and history |
+| You turned it off | **Turn on again (same link)…** (asks first) | The old link works again |
+| Off, ended or used up | **Share again** | A separate new share and link |
+| On and running | **New link…** (asks first) | A new link now; the old one is shut out |
+| Any share | **When turned back on:** new link (recommended) or same link | Sets the main button |
+| Any share | **A switch for this share** (opt-in) | On always means a new link |
+| Starting fresh | **Ready-made shares** | A new share from a saved setup |
+
+### All changes
+
+- **Can people reach you?** Xenia checks the address its links carry, from your own home: not set, a home network address, plain http, https without a certificate or with one phones won't trust or made for another name. Each answer is one plain sentence, in the panel's header, as a warning before a link is handed out, and as a Repairs issue ("Xenia: share links can't open from outside") while links can't open. No outside service is asked.
+- **Last opened from outside** on each share: when a phone or another home last opened it from outside your home network, and whether over https.
+- **Bring an ended share back.** **Extend** a share that reached its end, or **Add opens** to one that was used up: the same link works again, people keep their codes, and a home on the link connects again by itself. **Share again** makes a new share with the same settings and a **new link**; the old link never works again. **Turn on again** (with a warning) makes the old link work again, and is remembered through a backup restore.
+- **A new link for the same share** (GitHub issue #3). **Turn on with a new link** is now the main button on a share you turned off: the same share, card, settings, people and history, under a new link; the old link never works again. **New link…** replaces the link of a share that is on, after asking ("Anyone using the old link will be shut out"). Each share chooses **when it is turned back on: a new link (recommended) or the same link**. People keep their codes and sign in again; a home on the old link is told plainly and doesn't keep trying. Live views and notifications started on the old link end with it.
+- **A switch per share, if you want one** ("Show a switch for this share", off by default): **Guest room share** for a dashboard or an automation. On always means a new link, shown only in the Xenia panel and, if you pick one, sent to your phone's notify service; off turns the share off. Anyone who can see the switch can flip it, so it is opt-in per share.
+- **Restores never bring back an older link:** every new link is written to the restore journal; a share whose link was replaced after a backup gets another new one, and Repairs lists them.
+- **The address in the link, per share:** automatic, the outside address, the home network only (a guest staying in the house), or your own https address.
+- **Ready-made shares.** **Save as ready-made** on any share (Guest room, Babysitter tonight, Neighbour while away). Next time: pick it, type a name, Share. It keeps what is shared and how, never people, codes or the link.
+- A connection in another home whose share ended tries again by itself, less and less often, and has **Try again** under Received.
+- **No more "[object Object]" in the panel** (GitHub discussion #4, reported by @mrhr95, diagnosed by @Shiva-Chunbuk). When the Home Assistant app on a phone comes back from the background, its connection is briefly gone; the panel's red banner then showed "[object Object]". Every error now reads as words and says what failed ("Could not load your shares: Lost the connection to Home Assistant."), the banner goes by itself once the connection is back, and what failed is written to the Home Assistant log when debug logging is on for Xenia.
+
 ## 1.0.1
 
 - **Activity no longer shows a false refusal** when a device asks for the person's code again. Being asked for the code is the normal first step; only a wrong code is listed as refused, and the line now says "a wrong code was typed".

@@ -421,6 +421,26 @@ async def main() -> int:
         await asyncio.sleep(0.5)
         r = await ws.call({"type": "xenia/push_info", "share_id": c_row["id"]})
         ck("revoke: the garden share's subscription is deleted", r.get("success") and r["result"]["devices"] == [], r)
+        # 1.0.2: New link on a share without codes: a phone that turned notifications on
+        # under the old link is not told anything more
+        n_row, n_key = await make("Porch for Riley", [{"entity_id": LIGHT, "access": "view"}])
+        nph = Phone(s, "newlink", n_row["id"], n_key)
+        st, b = await nph.push("on", subscription=nph.sub())
+        ck("new link: notifications on under the old link", st == 200 and b.get("on") is True, (st, b))
+        r = await ws.call({"type": "xenia/new_link", "share_id": n_row["id"], "sure": True})
+        ck("new link: made", r.get("success"), r)
+        await asyncio.sleep(0.5)
+        r = await ws.call({"type": "xenia/push_info", "share_id": n_row["id"]})
+        ck("new link: that phone's subscription is deleted at once", r.get("success") and r["result"]["devices"] == [],
+           r)
+        r = await ws.call({"type": "xenia/ledger", "share_id": n_row["id"], "limit": 30})
+        res = r.get("result") or []
+        res = res.get("rows", res) if isinstance(res, dict) else res
+        ck("new link: the history says why (new_link)",
+           any(x.get("what") == "push_off" and x.get("why") == "new_link" for x in res), res[:6])
+        st, b = await nph.push("on", subscription=nph.sub())
+        ck("new link: the old link cannot turn them on again", st in (401, 403, 404, 410) and not b.get("on"), (st, b))
+        await ws.call({"type": "xenia/revoke", "share_id": n_row["id"]})
 
         print("\n6. 'Your access ends' (waits for the minute check)")
         e_row, e_key = await make("Weekend for Jordan", [{"entity_id": LIGHT, "access": "view"}], until=time.time() + 50 * 60)

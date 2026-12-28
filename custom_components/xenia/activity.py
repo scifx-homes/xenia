@@ -321,6 +321,9 @@ def _push_off(s: _Say) -> str:
         return f"A phone{f' of {who}' if who else ''} stopped taking notifications from {s.share}"
     if why == "failing":
         return f"Notifications from {s.share} kept failing on a phone and were turned off"
+    if why == "new_link":
+        return (f"Notifications from {s.share} ended on {plural(n or 1, 'phone', 'phones')}: "
+                "the share has a new link")
     return f"Notifications from {s.share} ended on {plural(n or 1, 'phone', 'phones')}" + (
         f": {str(why).replace('_', ' ')}" if why else "")
 
@@ -340,11 +343,35 @@ def _restore(s: _Say) -> str:
     bits = []
     if r.get("revoked"):
         bits.append(f"{plural(r['revoked'], 'share', 'shares')} turned off again")
+    if r.get("reopened"):
+        bits.append(f"{plural(r['reopened'], 'share', 'shares')} turned on again, as you had left them")
+    if r.get("rekeyed"):
+        bits.append(f"{plural(r['rekeyed'], 'share', 'shares')} given a new link, never the old one")
     if r.get("paused"):
         bits.append(f"{plural(r['paused'], 'share', 'shares')} paused until you confirm")
     if r.get("key"):
         bits.append("the key was older than the one in use")
     return "An older backup was restored" + (": " + ", ".join(bits) if bits else "")
+
+
+def _the_share(s: _Say) -> str:
+    """"The Guest room share": how a share's switch is named."""
+    lbl = s.n.share(s.r.get("share"))
+    if not lbl:
+        return "A removed share" if s.r.get("share") else "A share"
+    return f"The {lbl}" if lbl.lower().endswith(" share") else f"The {lbl} share"
+
+
+def _by_user(s: _Say) -> str:
+    u = s.r.get("user")
+    return f" by {u}" if isinstance(u, str) and u else ""
+
+
+def _link_refused(s: _Say) -> str:
+    title = s.r.get("title") if isinstance(s.r.get("title"), str) and s.r.get("title") else "a shared link"
+    if s.r.get("code") == "new_link":
+        return f"{s.home} made a new link for {title}, so the old one stopped here. Paste the new link to connect again"
+    return f"The link {title} from {s.home} is no longer valid; it is not tried again. Paste a new link to connect"
 
 
 # kind -> (group, sentence(say) -> str, outcome)
@@ -392,6 +419,10 @@ KINDS: dict[str, tuple[Any, Callable[[_Say], str], str]] = {
     "restore_found": ("alerts", _restore, "warn"),
     "revoked_again": ("alerts", lambda s: f"{s.share} was turned off again after a restore", "warn"),
     "paused": ("alerts", lambda s: f"{s.share} is paused until you confirm it", "warn"),
+    "reopened": ("alerts", lambda s: f"{s.share} was turned on again after a restore, as you had left it", "warn"),
+    "new_link_restored": ("alerts", lambda s: f"{s.share} got a new link after a restore, so no older link works. "
+                                              "Give out the new link",
+                          "warn"),
     "over_budget": ("alerts", lambda s: f"This month's activity is full: {s.r.get('n_left_out') or 'some'} "
                                         "opens and refusals were counted, not listed", "warn"),
     # owner changes
@@ -409,6 +440,37 @@ KINDS: dict[str, tuple[Any, Callable[[_Say], str], str]] = {
     "person_windows": ("owner", lambda s: f"You changed {s.r.get('who') or 'a person'}'s times on {s.share}", "ok"),
     "person_removed": ("owner", lambda s: f"You removed {s.r.get('who') or 'a person'} from {s.share}", "ok"),
     "confirmed": ("owner", lambda s: f"You confirmed {s.share} after a restore", "ok"),
+    "extended": ("owner", lambda s: f"You extended {s.share} "
+                                    + (f"until {s.n.when(s.r['until'])}" if s.r.get("until") else "with no end"), "ok"),
+    "opens_added": ("owner", lambda s: f"You added {plural(s.r.get('opens'), 'open', 'opens')} to {s.share}", "ok"),
+    "shared_again": ("owner", lambda s: f"You shared {s.share} again as {s.n.share(s.r.get('again')) or 'a new share'}",
+                     "ok"),
+    "copied": ("owner", lambda s: f"You created {s.share}, copied from {s.n.share(s.r.get('copy_of')) or 'a removed share'}",
+               "ok"),
+    "turned_on_again": ("owner", lambda s: f"You turned {s.share} on again", "warn"),
+    "turned_on_new_link": ("owner", lambda s: f"You turned {s.share} on again with a new link; the old link no longer "
+                                              "works", "ok"),
+    "new_link": ("owner", lambda s: f"You made a new link for {s.share}; the old link no longer works", "ok"),
+    "switched_on": ("owner", lambda s: f"{_the_share(s)} was turned on from its switch{_by_user(s)}, with a new link",
+                    "ok"),
+    "switched_off": ("owner", lambda s: f"{_the_share(s)} was turned off from its switch{_by_user(s)}", "ok"),
+    "link_sent": ("notify", lambda s: f"The new link for {s.share} was sent with {s.r.get('notify') or 'a notification'}",
+                  "ok"),
+    "link_not_sent": ("alerts", lambda s: f"The new link for {s.share} could not be sent with "
+                                          f"{s.r.get('notify') or 'a notification'}; copy it from the Xenia panel",
+                      "failed"),
+    "back_on_set": ("owner", lambda s: f"You chose {'the same link' if s.r.get('back_on') == 'same' else 'a new link'} "
+                                       f"for when {s.share} is turned back on", "ok"),
+    "switch_shown": ("owner", lambda s: f"You showed a switch for {s.share}"
+                                        + (f" that sends its new link with {s.r['notify']}"
+                                           if s.r.get("notify") not in (None, "none") else ""), "ok"),
+    "switch_hidden": ("owner", lambda s: f"You took away the switch for {s.share}", "ok"),
+    "preset_saved": ("owner", lambda s: f"You saved {s.share} as the ready-made share {s.r.get('preset') or ''}".rstrip(),
+                     "ok"),
+    "preset_changed": ("owner", lambda s: f"You changed the ready-made share {s.r.get('preset') or ''}".rstrip(), "ok"),
+    "preset_deleted": ("owner", lambda s: f"You deleted the ready-made share {s.r.get('preset') or ''}".rstrip(), "ok"),
+    "from_preset": ("owner", lambda s: f"You shared {s.share} from the ready-made share {s.r.get('preset') or ''}".rstrip(),
+                    "ok"),
     "kit_made": ("owner", lambda s: "You made a recovery kit", "ok"),
     "kit_saved": ("owner", lambda s: "You confirmed the recovery kit is saved", "ok"),
     "key_rotated": ("owner", lambda s: {"routine": "You replaced this home's key (routine)",
@@ -433,6 +495,7 @@ KINDS: dict[str, tuple[Any, Callable[[_Say], str], str]] = {
     "home_not_required": ("links", lambda s: f"Phones may use {s.share} again", "ok"),
     "home_rekeyed": ("links", lambda s: f"{s.home} changed its key on {s.share}", "warn"),
     "peer_rekeyed": ("links", lambda s: f"{s.home} changed its key; the link here follows it", "warn"),
+    "link_refused": ("links", _link_refused, "refused"),
     # where things are (named here so their lines read well wherever they come from)
     "placed": ("actions", lambda s: f"{s.a()} placed a thing of {s.share}"
                                     + (f" in {s.r['app']}" if s.r.get("app") else ""), "ok"),
@@ -445,13 +508,17 @@ KINDS: dict[str, tuple[Any, Callable[[_Say], str], str]] = {
 }
 
 # Kinds written by Home Assistant itself, not by a person.
-SYSTEM_KINDS = {"count", "over_budget", "renamed", "removed", "restore_found", "revoked_again", "paused",
-                "push", "push_off", "alert", "pruned", "started", "stopped", "ring", "failed"}
+SYSTEM_KINDS = {"count", "over_budget", "renamed", "removed", "restore_found", "revoked_again", "paused", "reopened",
+                "push", "push_off", "alert", "pruned", "started", "stopped", "ring", "failed", "new_link_restored",
+                "link_sent", "link_not_sent", "link_refused"}
 # Kinds the owner does in the panel.
 OWNER_KINDS = {"created", "edited", "updated", "revoked", "deleted", "person_added", "person_windows",
                "person_removed", "confirmed", "kit_made", "kit_saved", "key_rotated", "recovered", "exported",
                "co_owner_set", "co_owner_withdrawn", "home_forgotten", "home_required", "home_not_required",
-               "push_rules", "retention", "place_shown", "place_bound"}
+               "push_rules", "retention", "place_shown", "place_bound", "extended", "opens_added", "shared_again",
+               "copied", "turned_on_again", "preset_saved", "preset_changed", "preset_deleted", "from_preset",
+               "turned_on_new_link", "new_link", "switched_on", "switched_off", "back_on_set", "switch_shown",
+               "switch_hidden"}
 OUTCOMES = ("ok", "refused", "failed", "warn", "info")
 
 
@@ -702,7 +769,8 @@ def attention(home: Any, names: Names, now: float, dismissed: Optional[dict] = N
         elif what in ("home_rekeyed", "peer_rekeyed", "key_rotated", "recovered"):
             add(f"rekey:{what}:{sid}:{r.get('home') or r.get('link') or ''}", "rekeys", t, pos, r,
                 sentence(r, names)[0])
-        elif what in ("alert", "restore_found", "over_budget", "paused", "co_owner_left"):
+        elif what in ("alert", "restore_found", "over_budget", "paused", "co_owner_left", "new_link_restored",
+                      "link_not_sent"):
             add(f"alert:{what}:{sid}:{r.get('title') or ''}", "alerts", t, pos, r, sentence(r, names)[0])
     out = []
     for key, it in items.items():
@@ -799,7 +867,7 @@ def keep_from(now: float, months: int) -> Optional[str]:
 
 def vocabulary() -> list[tuple[str, str, str]]:
     """(kind, group, sentence with sample names), for docs/EVENTS.md and its check."""
-    n = Names(shares={"s1": "Weekend sitter"}, entities={"lock.front": "Front door lock",
+    n = Names(shares={"s1": "Weekend sitter", "s2": "Weekend sitter (again)"}, entities={"lock.front": "Front door lock",
                                                      "camera.front": "Front door camera",
                                                      "media_player.kitchen": "Kitchen speaker"},
               people={"p1": ("s1", "Sam")}, homes={"abcqqqqqqqqqqqqqqqqqqqqqqqqqqqqq": "Jordan's home"}, me="meqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq")
@@ -807,7 +875,9 @@ def vocabulary() -> list[tuple[str, str, str]]:
               "home": "abcqqqqqqqqqqqqqqqqqqqqqqqqqqqqq", "seconds": 42, "talked": True, "to": ["media_player.kitchen"],
               "kind": "ring", "devices": 2, "old": "Hall", "new": "Hallway", "title": "Shared device used",
               "through": "2025-11", "months": 12, "why": "wrong codes", "until": "2026-12-05T18:00:00Z",
-              "state": "unlocked", "by": "Jordan", "n_left_out": 120, "revoked": 1, "paused": 1}
+              "state": "unlocked", "by": "Jordan", "n_left_out": 120, "revoked": 1, "paused": 1,
+              "again": "s2", "copy_of": "s1", "opens": 5, "preset": "Guest room", "user": "Anna",
+              "notify": "notify.mobile_app_anna", "back_on": "new"}
     out = []
     for kind, (g, _f, _o) in KINDS.items():
         r = {"what": kind, **sample}
@@ -833,6 +903,8 @@ def vocabulary() -> list[tuple[str, str, str]]:
             r["why"] = "stopped"
         if kind == "failed":
             r.pop("who", None)
+        if kind == "link_refused":
+            r.update(share=None, title="Grandma's lights", code="new_link")
         out.append((kind, g, sentence(r, n)[0]))
     for of in ("open", "stream", "refused"):
         r = {"what": "count", "of": of, "times": 3, "share": "s1", "code": "bad_code" if of == "refused" else None}

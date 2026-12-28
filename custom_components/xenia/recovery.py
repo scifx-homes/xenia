@@ -246,6 +246,14 @@ def share_digest(share: G.Share) -> str:
     return hashlib.sha256(share.signed_part()).hexdigest()
 
 
+def secret_tag(share: G.Share) -> str:
+    """Which link secret the share has, without saying anything about it: a hash of its
+    hash under a name of its own (the hash itself keys a home's connection, so it is
+    never written here). A restored share whose tag is not the journal's has an older
+    secret than the owner left it with: it gets a newly made one, never the old one back."""
+    return hashlib.sha256(b"xenia/journal/secret/1\x00" + share.secret_sha256.encode()).hexdigest()[:32]
+
+
 def has_control(share: G.Share) -> bool:
     """Anything a holder could DO (not only see): lock, unlock, switch, open."""
     if share.public or share.stats_only or share.presence:
@@ -254,11 +262,15 @@ def has_control(share: G.Share) -> bool:
 
 
 def journal(gen: int, authority: str, events: list[dict], shares: Iterable[G.Share],
-            deleted: dict, at: Optional[str] = None) -> dict:
+            deleted: dict, at: Optional[str] = None, on_again: Optional[dict] = None) -> dict:
+    """`on_again`: share id -> when the owner last turned it on again ("Turn on again").
+    An owner act of its own, so a restore of a backup made while the share was off
+    brings it back on (and one made before it was turned off again does not)."""
     return {"v": JOURNAL_FORMAT, "gen": gen, "at": at or iso(), "authority": authority,
             "events": events,
-            "shares": {s.id: {"d": share_digest(s), "revoked": s.revoked, "uses": s.uses} for s in shares},
-            "deleted": dict(deleted),
+            "shares": {s.id: {"d": share_digest(s), "revoked": s.revoked, "uses": s.uses, "k": secret_tag(s)}
+                       for s in shares},
+            "deleted": dict(deleted), "on_again": dict(on_again or {}),
             "says": "Xenia's rollback guard: which shares exist and in which version. No secret."}
 
 
@@ -291,6 +303,8 @@ class Plan:
     uses: dict = None              # share id -> the higher use count the journal knew
     lost: tuple = ()               # shares made after it (gone: their links no longer work)
     key_rolled_back: bool = False  # the key was rotated after that backup
+    reopen: tuple = ()             # off in the backup, turned on again by the owner after it: on again
+    rekey: tuple = ()              # given a new link after the backup: never the backup's secret again
 
 
 def judge_restore(gen: int, marker: Optional[dict], saved_at: Optional[str], authority: str,
@@ -302,19 +316,35 @@ def judge_restore(gen: int, marker: Optional[dict], saved_at: Optional[str], aut
         plan.restored, plan.known = True, True
         plan.since = (marker or {}).get("at") or saved_at
         js, gone = j.get("shares") or {}, j.get("deleted") or {}
-        rev, pause = [], []
+        again = j.get("on_again") if isinstance(j.get("on_again"), dict) else {}
+        rev, pause, reopen = [], [], []
         for sid, s in shares.items():
             rec = js.get(sid)
             if sid in gone or (rec and rec.get("revoked") is not None):
                 if s.revoked is None:
                     rev.append(sid)
                 continue
+            if (s.revoked is not None and rec is not None and _num(again.get(sid))
+                    and float(again[sid]) > float(s.revoked)):
+                # Off in the backup; the owner turned it on again after that, and it is
+                # on in the journal: as the owner left it. Control the home can't match
+                # to the version the owner turned on waits for the owner, like any other.
+                reopen.append(sid)
+                if has_control(s) and rec.get("d") != _reopened_digest(s):
+                    pause.append(sid)
+                continue
             if rec is None or rec.get("d") != share_digest(s):
                 if s.revoked is None and has_control(s):
                     pause.append(sid)
             if rec and int(rec.get("uses") or 0) > s.uses:
                 plan.uses[sid] = int(rec["uses"])
-        plan.revoke, plan.pause = tuple(sorted(rev)), tuple(sorted(pause))
+        plan.revoke, plan.pause, plan.reopen = tuple(sorted(rev)), tuple(sorted(pause)), tuple(sorted(reopen))
+        # A new link was made after the backup (New link, Turn on with a new link, the
+        # switch): the backup holds the old secret, which must never work again. The new
+        # one is not in the journal (nothing secret is), so it gets another new one.
+        plan.rekey = tuple(sorted(sid for sid, s in shares.items()
+                                  if sid not in rev and isinstance((js.get(sid) or {}).get("k"), str)
+                                  and js[sid]["k"] != secret_tag(s)))
         plan.lost = tuple(sorted(sid for sid in js if sid not in shares))
         je = j.get("events") or []
         if events and je and len(je) > len(events) and extends(je, events):
@@ -325,9 +355,23 @@ def judge_restore(gen: int, marker: Optional[dict], saved_at: Optional[str], aut
         plan.pause = tuple(sorted(sid for sid, s in shares.items() if s.revoked is None and has_control(s)))
     if plan.key_rolled_back:
         plan.pause = tuple(sorted(set(plan.pause) | {sid for sid, s in shares.items()
-                                                     if s.revoked is None and has_control(s)
-                                                     and sid not in plan.revoke}))
+                                                     if (s.revoked is None or sid in plan.reopen)
+                                                     and has_control(s) and sid not in plan.revoke}))
     return plan
+
+
+def _num(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _reopened_digest(share: G.Share) -> str:
+    """The digest the share would have turned on again, without changing it."""
+    was = share.revoked
+    try:
+        share.revoked = None
+        return share_digest(share)
+    finally:
+        share.revoked = was
 
 
 # ------------------------------------------------------------------ a paused share

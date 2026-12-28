@@ -400,6 +400,28 @@ async def main() -> int:
                   and dict(x["offer_dirs"]).get("audio") == "sendrecv")
         ck("end: ...and closes the camera session", cs["closed"], cs)
         await lt.close(tell=False)
+        # 1.0.2: New link while watching, on a share without codes: the live view started on
+        # the old link ends at once (not 45 s later, when its pings stop), camera session too
+        n_row, n_key = await make("Porch new link", [{"entity_id": DOOR, "access": "watch"}])
+        nphone = Phone(s, n_row["id"], n_key, "Riley")
+        ln = Live(nphone, DOOR, send_audio=False)
+        st, _ = await ln.start()
+        await ln.wait_connected()
+        ck("new link: watching on the old link", st == 200, st)
+        before = {x["session"]: x["closed"] for x in (await stats(s))["sessions"]}
+        r = await ws.call({"type": "xenia/new_link", "share_id": n_row["id"], "sure": True})
+        ck("new link: made", r.get("success") and r["result"]["link"].split("#k=", 1)[1] != n_key, r)
+        await asyncio.sleep(0.5)
+        closed_now = [x for x in (await stats(s))["sessions"] if x["closed"] and not before.get(x["session"], True)]
+        ck("new link: the live view on the old link ends at once, its camera session closed", len(closed_now) == 1,
+           closed_now)
+        r = await ws.call({"type": "xenia/ledger", "share_id": n_row["id"], "limit": 30})
+        lines = r.get("result") or []
+        lines = lines.get("rows", lines) if isinstance(lines, dict) else lines
+        ck("new link: the history says the live view ended for the new link",
+           any(x.get("what") == "live_end" and x.get("why") == "new_link" for x in lines), lines[:6])
+        await ln.close(tell=False)
+        await ws.call({"type": "xenia/revoke", "share_id": n_row["id"]})
         # revoke while watching
         lr = Live(riley, DOOR, send_audio=False)
         st, _ = await lr.start()

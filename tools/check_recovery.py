@@ -56,6 +56,46 @@ def share(sid="s1", control=("lock.front",), view=("sensor.t",), **kw) -> G.Shar
 
 # ---------------------------------------------------------------------------- pure
 def pure() -> None:
+    print("\n0. Turn on again in the journal (pure)")
+    xs = share("x1", revoked=1_800_000_100.0)
+    on = share("x1")
+    jn = R.journal(9, "a.home", [], [on], {}, on_again={"x1": 1_800_000_200.0})
+    pl = R.judge_restore(5, None, None, "a.home", [], {"x1": xs}, jn)
+    ck("off in the backup, on again after: reopened, not paused (the same version)",
+       pl.reopen == ("x1",) and pl.pause == () and pl.revoke == ())
+    jn2 = R.journal(9, "a.home", [], [on], {}, on_again={"x1": 1_800_000_050.0})
+    pl = R.judge_restore(5, None, None, "a.home", [], {"x1": xs}, jn2)
+    ck("turned on again BEFORE the revoke the backup holds: stays off", pl.reopen == ())
+    jn3 = R.journal(9, "a.home", [], [on], {})
+    pl = R.judge_restore(5, None, None, "a.home", [], {"x1": xs}, jn3)
+    ck("no owner act in the journal: stays off (as before 1.0.2)", pl.reopen == ())
+    edited = share("x1", until=1_900_000_000.0)
+    jn4 = R.journal(9, "a.home", [], [edited], {}, on_again={"x1": 1_800_000_200.0})
+    pl = R.judge_restore(5, None, None, "a.home", [], {"x1": xs}, jn4)
+    ck("on again, then changed: reopened and paused", pl.reopen == ("x1",) and pl.pause == ("x1",))
+    ck("judging never changes the share", xs.revoked == 1_800_000_100.0)
+
+    print("\n0b. A new link in the journal (pure)")
+    old_s = share("k1", control=())
+    new_s = share("k1", control=())
+    new_s.secret_sha256 = G.hash_secret("a newer secret")
+    jk = R.journal(9, "a.home", [], [new_s], {})
+    ck("the journal names which secret a share has, by a tag, never the secret or its hash",
+       jk["shares"]["k1"]["k"] == R.secret_tag(new_s) and new_s.secret_sha256 not in json.dumps(jk)
+       and len(jk["shares"]["k1"]["k"]) == 32)
+    pl = R.judge_restore(5, None, None, "a.home", [], {"k1": old_s}, jk)
+    ck("a backup's share with an older secret than the journal's: a new link (rekey)", pl.rekey == ("k1",))
+    pl = R.judge_restore(5, None, None, "a.home", [], {"k1": new_s}, jk)
+    ck("the same secret: no new link", pl.rekey == ())
+    jold = R.journal(9, "a.home", [], [new_s], {})
+    del jold["shares"]["k1"]["k"]
+    pl = R.judge_restore(5, None, None, "a.home", [], {"k1": old_s}, jold)
+    ck("a journal from before 1.0.2 (no tags): nothing rekeyed", pl.rekey == ())
+    jrev = R.journal(9, "a.home", [], [share("k1", control=(), revoked=1_800_000_300.0)], {})
+    pl = R.judge_restore(5, None, None, "a.home", [], {"k1": old_s}, jrev)
+    ck("turned off after the backup: turned off again, not given a new link", pl.revoke == ("k1",) and pl.rekey == ())
+    ck("judging never changes the secret", old_s.secret_sha256 == G.hash_secret("x" * 10))
+
     print("\n1. The key event log")
     k0, n1 = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
     log = [R.inception(k0, R.pub_of(n1))]
@@ -514,12 +554,254 @@ async def history_and_disk(tmp: str) -> None:
         await hass.async_stop()
 
 
+async def on_again(tmp: str) -> None:
+    """Turn on again (1.0.2): an owner act with its own journal entry, so a restore neither
+    turns it off again nor turns it on by surprise."""
+    cfg = os.path.join(tmp, "C")
+    os.makedirs(cfg)
+    hass = await _hass(cfg)
+
+    async def restore(blob):
+        await _close(st_[0])
+        with open(_store_file(cfg), "wb") as f:
+            f.write(blob)
+        st_[0] = await _new_store(hass)
+        return st_[0]
+
+    async def backup():
+        st = st_[0]
+        await st.async_backup_begin()
+        b = open(_store_file(cfg), "rb").read()
+        await st.async_backup_end()
+        return b
+
+    try:
+        print("\n6b. Turn on again, and a restore after it")
+        st_ = [await _new_store(hass)]
+        st = st_[0]
+        x, v = share("x1"), share("v1", control=())
+        await st.async_create(x)
+        await st.async_create(v)
+        e = None
+        try:
+            await st.async_turn_on_again("x1")
+        except ValueError as err:
+            e = err
+        ck("a share that is on can't be turned on again", e is not None)
+        b0 = await backup()                                  # x on
+        await st.async_revoke("x1")
+        b1 = await backup()                                  # x off
+        s = await st.async_turn_on_again("x1")
+        ck("turned on again: the same share, on, signed, the same secret",
+           s is st.shares["x1"] and s.status() == "active" and st.verified(s) and s.secret_sha256 == x.secret_sha256)
+        j = R.read_journal(st.guard_path)
+        ck("the journal has the owner's act, and the share as on",
+           "x1" in (j.get("on_again") or {}) and j["shares"]["x1"]["revoked"] is None, j.get("on_again"))
+        st = await restore(b1)
+        ck("a backup made while it was off, restored: on again, as the owner left it",
+           st.shares["x1"].status() == "active" and st.verified(st.shares["x1"]))
+        ck("...not paused: it is exactly the version the owner turned on", not R.is_paused(st.shares["x1"]))
+        ck("...and the restore says so", st.restore and st.restore.get("reopened") == ["x1"], st.restore)
+        b2 = await backup()                                  # x on
+        await st.async_revoke("x1")
+        st = await restore(b2)
+        ck("turned off again after a backup made while on: off again after its restore",
+           st.shares["x1"].status() == "revoked" and st.restore.get("revoked") == ["x1"], st.restore)
+        b3 = await backup()                                  # x off
+        await st.async_turn_on_again("x1")
+        xx = st.shares["x1"]
+        xx.until = G.now() + 7200
+        await st.async_save_share(xx)                        # and changed after
+        st = await restore(b3)
+        ck("on again and changed after the backup: on again, its control paused until confirmed",
+           st.shares["x1"].status() == "active" and R.is_paused(st.shares["x1"]) and "x1" in st.paused)
+        await st.async_confirm(["x1"])
+        await st.async_revoke("x1")
+        await st.async_turn_on_again("x1")
+        st = await restore(b0)                               # made before any of it, x on
+        ck("a backup from before it was turned off: stays on, nothing reopened, not paused",
+           st.shares["x1"].status() == "active" and not R.is_paused(st.shares["x1"])
+           and not (st.restore or {}).get("reopened"), st.restore)
+        ck("the view share kept working throughout", st.shares["v1"].status() == "active"
+           and not R.is_paused(st.shares["v1"]))
+        await st.async_revoke("v1")
+        st.shares["v1"].label = "edited outside"
+        st.shares["v1"].entities[0].access = "control"      # changed on disk: no longer its signature
+        st.bad.discard("v1")
+        e = None
+        try:
+            await st.async_turn_on_again("v1")
+        except ValueError as err:
+            e = err
+        ck("a share changed outside Home Assistant can't be turned on again",
+           e is not None and st.shares["v1"].revoked is not None)
+        await _close(st)
+    finally:
+        await hass.async_stop()
+
+
+async def new_links(tmp: str) -> None:
+    """New link / Turn on with a new link (issue #3): every new link is in the journal
+    before it is said done, so no restore of an older backup brings an old secret back."""
+    cfg = os.path.join(tmp, "N")
+    os.makedirs(cfg)
+    hass = await _hass(cfg)
+
+    async def restore(blob):
+        await _close(st_[0])
+        with open(_store_file(cfg), "wb") as f:
+            f.write(blob)
+        st_[0] = await _new_store(hass)
+        return st_[0]
+
+    async def backup():
+        st = st_[0]
+        await st.async_backup_begin()
+        b = open(_store_file(cfg), "rb").read()
+        await st.async_backup_end()
+        return b
+
+    def opens(st, sid, secret):
+        try:
+            G.judge_open(st.shares[sid], secret)
+            return st.verified(st.shares[sid])
+        except G.Refused:
+            return False
+
+    try:
+        print("\n6c. A new link, and a restore after it")
+        st_ = [await _new_store(hass)]
+        st = st_[0]
+        a, b = share("n1", control=()), share("n2")
+        a.secret = "a-first-secret-" + "x" * 30
+        a.secret_sha256 = G.hash_secret(a.secret)
+        b.secret = "b-first-secret-" + "y" * 30
+        b.secret_sha256 = G.hash_secret(b.secret)
+        await st.async_create(a)
+        await st.async_create(b)
+        first_a, first_b = a.secret, b.secret
+        b0 = await backup()                                  # both on, first secrets
+        j0 = R.read_journal(st.guard_path)
+        s, sec1, dropped = await st.async_new_link("n1")
+        j1 = R.read_journal(st.guard_path)
+        ck("new link on a share that is on: the same share, a newly made secret, signed",
+           s is st.shares["n1"] and sec1 != first_a and st.verified(s) and s.status() == "active")
+        ck("the old secret is refused at once; the new one opens it",
+           not opens(st, "n1", first_a) and opens(st, "n1", sec1))
+        ck("the journal was written with it (its secret tag changed), and holds no secret",
+           j1["shares"]["n1"]["k"] != j0["shares"]["n1"]["k"] and j1["gen"] > j0["gen"]
+           and sec1 not in json.dumps(j1) and s.secret_sha256 not in json.dumps(j1))
+        ck("the other share's tag is untouched", j1["shares"]["n2"]["k"] == j0["shares"]["n2"]["k"])
+        st = await restore(b0)
+        ck("a backup from before the new link, restored: the backup's (old) secret never opens it",
+           not opens(st, "n1", first_a))
+        ck("...nor the link made after the backup (the journal keeps no secret): a third one, signed",
+           not opens(st, "n1", sec1) and st.shares["n1"].secret not in (first_a, sec1)
+           and opens(st, "n1", st.shares["n1"].secret))
+        ck("...and the restore says so, and when the link was made", st.restore.get("rekeyed") == ["n1"]
+           and st.shares["n1"].link_made.get("by") == "restore", st.restore)
+        ck("...the share stays on, the same share", st.shares["n1"].status() == "active"
+           and st.shares["n1"].label == "Test n1")
+        ck("a share given no new link keeps its secret through the restore", opens(st, "n2", first_b)
+           and "n2" not in st.restore.get("rekeyed"))
+        j2 = R.read_journal(st.guard_path)
+        ck("the journal after the restore knows the third secret", j2["shares"]["n1"]["k"]
+           == R.secret_tag(st.shares["n1"]))
+
+        print("\n6d. Turn on with a new link, and a restore of a backup made while it was off")
+        await st.async_revoke("n2")
+        e = None
+        try:
+            await st.async_new_link("n2")
+        except ValueError as err:
+            e = err
+        ck("a share that is off gets no new link without turning it on", e is not None
+           and opens(st, "n2", first_b) is False)
+        boff = await backup()                                # n2 off, first secret
+        s2, sec2, _d = await st.async_new_link("n2", turn_on=True)
+        ck("turned on with a new link: on, the same share, the old secret refused, the new one works",
+           s2.status() == "active" and s2.id == "n2" and not opens(st, "n2", first_b) and opens(st, "n2", sec2))
+        jn = R.read_journal(st.guard_path)
+        ck("the journal has it on, as the owner's act, with the new secret's tag",
+           jn["shares"]["n2"]["revoked"] is None and "n2" in jn["on_again"]
+           and jn["shares"]["n2"]["k"] == R.secret_tag(s2))
+        e = None
+        try:
+            await st.async_new_link("n2", turn_on=True)
+        except ValueError as err:
+            e = err
+        ck("a share that is on is not 'turned on' again", e is not None)
+        st = await restore(boff)
+        n2 = st.shares["n2"]
+        ck("restored from while it was off: on, as the owner left it", n2.status() == "active")
+        ck("...but never with the backup's secret, nor the one made after", not opens(st, "n2", first_b)
+           and not opens(st, "n2", sec2) and opens(st, "n2", n2.secret))
+        ck("...paused: its control waits for the owner (its version changed)", R.is_paused(n2) and "n2" in st.paused)
+        ck("...and said", "n2" in st.restore.get("rekeyed") and "n2" in st.restore.get("reopened"), st.restore)
+
+        print("\n6e. A share changed on disk is not signed again by a restore")
+        await st.async_confirm(["n2"])
+        bgood = await backup()
+        await st.async_new_link("n2")
+        bad = json.loads(bgood)
+        for d in bad["data"]["shares"]:
+            if d["id"] == "n2":
+                d["entities"][0]["access"] = "control"
+                d["entities"].append({"entity_id": "lock.back", "access": "control", "reg_id": None, "label": None})
+        st = await restore(json.dumps(bad).encode())
+        ck("a share edited on disk in the backup gets a new secret but stays refused (not signed again)",
+           not st.verified(st.shares["n2"]) and not opens(st, "n2", first_b))
+
+        print("\n6f. The switch: always a new link, sent only where the owner chose")
+        from custom_components.xenia import newlink as NL
+        from custom_components.xenia.const import DOMAIN
+        hass.data.setdefault(DOMAIN, {})["store"] = st
+        await hass.config.async_update(external_url="https://home.example.org")
+        got = []
+
+        async def phone(call):
+            got.append(dict(call.data))
+        hass.services.async_register("notify", "test_phone", phone)
+        w = share("w1", control=())
+        w.secret = "w-first-secret-" + "z" * 30
+        w.secret_sha256 = G.hash_secret(w.secret)
+        w.switch, w.switch_notify, w.back_on = True, "notify.test_phone", "same"
+        await st.async_create(w)
+        await st.async_revoke("w1")
+        st._pending.clear()
+        jw0 = R.read_journal(st.guard_path)
+        s = await NL.async_new_link(hass, "w1", turn_on=True, by="switch")
+        await hass.async_block_till_done()
+        ck("the switch turns it on with a new link, even when the share's choice is the same link",
+           s.status() == "active" and s.secret != "w-first-secret-" + "z" * 30
+           and not opens(st, "w1", "w-first-secret-" + "z" * 30) and opens(st, "w1", s.secret))
+        ck("...written to the journal", R.read_journal(st.guard_path)["shares"]["w1"]["k"] != jw0["shares"]["w1"]["k"]
+           and "w1" in R.read_journal(st.guard_path)["on_again"])
+        ck("the new link went to the notify service the owner chose, and only there",
+           len(got) == 1 and s.secret in got[0]["message"] and "https://home.example.org/scifx-share/w1#k=" in got[0]["message"])
+        whats = [r["what"] for r in st._pending if r.get("share") == "w1"]
+        ck("activity: turned on from its switch, the link sent", "switched_on" in whats and "link_sent" in whats, whats)
+        ck("activity never holds the link or its secret", s.secret not in json.dumps(st._pending))
+        await NL.async_switch_off(hass, "w1")
+        ck("the switch off: the share off", st.shares["w1"].status() == "revoked"
+           and "switched_off" in [r["what"] for r in st._pending])
+        st.shares["w1"].until = 1.0          # ended long ago, and off
+        st.shares["w1"].signature = G.sign(st.key, st.shares["w1"])
+        s = await NL.async_new_link(hass, "w1", turn_on=True, by="switch")
+        ck("the switch on a share whose end passed: on, as long as it was, with a new link", s.status() == "active")
+        await _close(st)
+    finally:
+        await hass.async_stop()
+
+
 def main() -> int:
     pure()
     tmp = tempfile.mkdtemp(prefix="xenia-recovery-")
     try:
         asyncio.run(homes(tmp))
         asyncio.run(history_and_disk(tmp))
+        asyncio.run(on_again(tmp))
+        asyncio.run(new_links(tmp))
     finally:
         if not os.environ.get("KEEP"):
             shutil.rmtree(tmp, ignore_errors=True)

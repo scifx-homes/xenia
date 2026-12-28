@@ -92,7 +92,7 @@ async def _setup_hub(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     from .connect import start_link
     from .http import VIEWS
-    from .store import LinkStore, ShareStore
+    from .store import LinkStore, PresetStore, ShareStore
     from .ws import COMMANDS
 
     d = _data(hass)
@@ -165,6 +165,22 @@ async def _setup_hub(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     d["linkstore"], d["hub"] = ls, entry
     from .connect import prune_links
     prune_links(hass, entry)
+    ps = PresetStore(hass)
+    await ps.async_load()
+    d["presets"] = ps
+
+    # Can people reach you? The address links carry, checked from here once Home
+    # Assistant has started and every few hours; a Repairs issue while links can't open.
+    from . import reach as RCH
+
+    async def _reach(_now=None) -> None:
+        try:
+            await RCH.async_home(hass, force=True)
+        except Exception:  # noqa: BLE001 - a check must never stop sharing
+            _LOGGER.debug("Xenia: the reach check failed", exc_info=True)
+    entry.async_on_unload(async_at_started(hass, _reach))
+    entry.async_on_unload(async_track_time_interval(hass, _reach, timedelta(hours=6)))
+    entry.async_on_unload(st.subscribe(lambda _sid: RCH.sync_issue(hass, d.get("reach_last") or {})))
 
     if not d.get("http_done"):
         # Routes cannot be removed from a running server; register them once and

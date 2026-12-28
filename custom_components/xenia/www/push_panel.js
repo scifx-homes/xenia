@@ -24,7 +24,10 @@ function el(tag, attrs, ...kids) {
 }
 
 const AFTER_SAY = { 0: "right away", 300: "after 5 min", 900: "after 15 min", 3600: "after 1 hour" };
-const errText = (e) => (e && (e.message || e.code)) || "Something went wrong.";
+// panel.js's own errText (it never answers "[object Object]"); the fallback is for a panel.js
+// older than this file, which never ships together with it but costs nothing to guard.
+const errText = (e) => (globalThis.__xeniaErrText ? globalThis.__xeniaErrText(e)
+  : (e && typeof e.message === "string" && e.message) || "Something went wrong. Details are in the Home Assistant log.");
 
 function devicesLine(info) {
   const d = info.devices || [];

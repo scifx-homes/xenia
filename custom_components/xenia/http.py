@@ -163,6 +163,15 @@ def _keep_conn(hass: HomeAssistant, token: str, share_id: str, k: bytes, key: st
                                     "last": G.now()}
 
 
+def drop_conns(hass: HomeAssistant, share_id: str) -> int:
+    """A new link: every connection key made from the old secret goes at once."""
+    conns: dict = hass.data.get(DOMAIN, {}).get("conns") or {}
+    gone = [h for h, c in conns.items() if c.get("share") == share_id]
+    for h in gone:
+        conns.pop(h, None)
+    return len(gone)
+
+
 def _store(hass: HomeAssistant) -> Optional[ShareStore]:
     return hass.data.get(DOMAIN, {}).get("store")
 
@@ -296,7 +305,42 @@ class _Base(HomeAssistantView):
             except G.Refused as err:
                 st.note("refused", share, code=err.code, src=who)
                 raise
+        _arrived(st, share, request)
         return st, share, person
+
+
+OUTSIDE_EVERY = 300.0   # an open from outside is recorded at most this often per share (unless it changes)
+
+
+def _local_addr(addr: str) -> bool:
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(addr)
+        return ip.is_private or ip.is_loopback or ip.is_link_local
+    except ValueError:
+        return G.local_host("http://" + addr)
+
+
+def _arrived(st: ShareStore, share: G.Share, request: web.Request) -> None:
+    """How an accepted request reached this home, for the share card's "last opened from
+    outside". Proof from the real world, not a guess: shown to the owner, never used to
+    decide anything (so a proxy's X-Forwarded-Proto may be read here as it is)."""
+    host = (request.host or "").rsplit("@", 1)[-1]
+    try:
+        far = not _local_addr(request.remote or "127.0.0.1") or not G.local_host("http://" + host)
+    except ValueError:
+        far = False
+    if not far:
+        return
+    proto = (request.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+    https = request.secure or proto == "https" or host.split(":")[0].endswith(".ui.nabu.casa")
+    by = "home" if request.get("xenia_home") or request.headers.get("X-Scifx-Home-Token") else "phone"
+    o = share.outside or {}
+    t = G.now()
+    if o.get("https") == https and o.get("by") == by and t - (o.get("at") or 0) < OUTSIDE_EVERY:
+        return
+    share.outside = {"at": t, "https": bool(https), "by": by}
+    st.touch()
 
 
 def _signed(hass: HomeAssistant, request: web.Request, body: dict, share_id: str) -> Optional[dict]:
@@ -634,7 +678,11 @@ class HomeView(_Base):
             if blocked:
                 return self._refuse(G.Refused("too_many", 429))
             st.log("refused", share_id if share else None, code="unknown" if share is None else "bad_secret", src=who)
-            return self._refuse(G.Refused("unknown", 404))
+            # The home proved its key against this one-time challenge: it may know, under
+            # this home's signature, that its link is not valid here (a new link, or the
+            # share is gone), so it stops instead of trying again. Nothing else is said.
+            return self._refuse(G.Refused("unknown", 404, None, {
+                "not_here": G.not_here_proof(st.key, share_id, nonce, chal, key)}))
         # From here on, the reply carries a MAC under the connection key.
         request["xenia_k"], request["xenia_mac"] = k, body["mac"]
         stat = share.status(opening=False)
@@ -967,6 +1015,7 @@ class EventsView(_Base):
         home = _home(request)
         holder = ("home", home) if home else ("addr", self._who(request))
         key_then = st.pub_hex           # a rotation of THIS home's key ends the stream: hello again
+        secret_then = share.secret_sha256   # a new link ends a stream opened with the old one
         cap = share.limit("watchers") or G.STREAMS_PER_SHARE
         room = G.MAX_STREAMS_TOTAL - (0 if home else G.STREAMS_FOR_HOMES)
         if (d["stream_count"] >= room or watching.get(share.id, 0) >= cap
@@ -1008,6 +1057,8 @@ class EventsView(_Base):
             cur = st.shares.get(share.id)
             if cur is None:
                 return "revoked"
+            if not G.same(cur.secret_sha256, secret_then):
+                return "new_link"
             stat = cur.status(opening=False)
             if stat != "active":
                 return stat
@@ -1410,7 +1461,28 @@ class RecoverView(HomeAssistantView):
                              "set_aside": out["set_aside"], "recovery": _recovery(hass, st)})
 
 
-VIEWS = (ScifxKeysView, ScifxThingView, PageView, HelloView, SignInView, SignOutView, StateView, ActView, EventsView, HistoryView,
+class ReachView(HomeAssistantView):
+    """`Can people reach you?`: this home asking its own outside address (reach.py). Says
+    only that Xenia is here and whether the nonce is one this home just made. No secret,
+    nothing about any share."""
+    url = "/api/xenia-reach"
+    name = "api:xenia:reach"
+    requires_auth = False
+    cors_allowed = False
+
+    async def get(self, request: web.Request) -> web.Response:
+        hass: HomeAssistant = request.app["hass"]
+        d = hass.data.get(DOMAIN, {})
+        rate = d.get("rate")
+        if rate is not None and not rate.allow("xenia-reach", G.who_key(request.remote), 30):
+            return _reply(None, {"ok": False, "code": "slow_down"}, 429)
+        nn = d.get("reach_nonces")
+        n = request.query.get("n")
+        return _reply(None, {"xenia": True, "mine": bool(nn is not None and isinstance(n, str) and len(n) < 100
+                                                        and nn.mine(n))})
+
+
+VIEWS = (ReachView, ScifxKeysView, ScifxThingView, PageView, HelloView, SignInView, SignOutView, StateView, ActView, EventsView, HistoryView,
          SnapshotView, CredentialView, HomeView, LedgerView, ExportView, RecoverView)
 
 

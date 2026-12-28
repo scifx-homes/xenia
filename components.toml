@@ -10,7 +10,7 @@ what = "The repository itself: licence and notice, security policy, contributing
 paths = [".github/**", ".gitignore", ".gitattributes", "LICENSE", "NOTICE", "SECURITY.md", "README.md", "CHANGELOG.md",
          "CONTRIBUTING.md", "CODE_OF_CONDUCT.md",
          "hacs.json", "docs/GUIDE.md", "docs/PROTECTION.md", "docs/images/**", "components.toml", "tools/check_components.py",
-         "docs/EVENTS.md", "blueprints/**"]
+         "docs/EVENTS.md", "docs/SHARE-OPTIONS.md", "blueprints/**"]
 
 [component.base]
 status = "shipped"
@@ -40,10 +40,12 @@ paths = ["custom_components/xenia/store.py", "custom_components/xenia/ws.py",
          "custom_components/xenia/recovery.py", "custom_components/xenia/guard.py",
          "custom_components/xenia/repairs.py", "custom_components/xenia/backup.py",
          "tools/check_recovery.py",
+         "custom_components/xenia/reach.py", "tools/check_reach.py", "tools/e2e_bring_back.py",
+         "custom_components/xenia/newlink.py",
          "custom_components/xenia/http.py", "custom_components/xenia/logbook.py",
          "custom_components/xenia/controls.py", "tools/check_controls.py",
          "custom_components/xenia/www/panel.js", "custom_components/xenia/www/share.*",
-         "tools/check_panel_msgs.py",
+         "tools/check_panel_msgs.py", "tools/check_errors.py", "tools/check_errtext.mjs", "tools/mutate_errtext.py",
          "custom_components/xenia/visitors.py", "tools/check_visitors.py", "tools/e2e_visitors.py"]
 
 # intercom-seam: the intercom as its own component. Its docs sections live in docs/GUIDE.md and

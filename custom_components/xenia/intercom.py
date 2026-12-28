@@ -320,6 +320,7 @@ class Live:
     ticket: Optional[tuple] = None         # (sha256 of the one-time talk ticket, expires)
     run: Any = None                        # the talk going on now ("stream"): a TalkRun
     speaking: bool = False                 # the page says its microphone is on now ("webrtc")
+    link: str = ""                         # the share's secret hash when it started: a new link ends it
 
     @property
     def talk(self) -> bool:
@@ -418,6 +419,8 @@ def judge_still(share: Optional[G.Share], lv: Live, t: float, bound: Optional[se
     st = share.status(t, opening=False)
     if st != "active":
         return st
+    if lv.link and not G.same(share.secret_sha256, lv.link):
+        return "new_link"           # started on the old link: it ends with it, sign-in or not
     if paused:
         return "paused"
     acc = live_access(share, lv.entity_id)
@@ -839,7 +842,7 @@ def views() -> tuple:
                 return self._refuse(G.Refused("slow_down", 429), request)
             try:
                 lv = ic.reg.open(share.id, eid, acc, holder, _now(), who=who, pid=pid, home=_home(request),
-                                 src=self._who(request), path=path)
+                                 src=self._who(request), path=path, link=share.secret_sha256)
             except G.Refused as err:
                 st.note("refused", share, code=err.code, entity=eid, who=who, pid=pid, src=self._who(request))
                 return self._refuse(err, request)

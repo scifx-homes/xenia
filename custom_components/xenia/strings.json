@@ -45,6 +45,10 @@
     }
   },
   "issues": {
+    "links_cannot_open": {
+      "title": "Xenia: share links can't open from outside",
+      "description": "{why}\n\nThe address in your links now: {url}. Xenia checks it again every few hours and each time you open its panel; this goes away once links can open. To be sure, open a link on a phone with Wi-Fi off."
+    },
     "link_ended": {
       "title": "Shared home connection ended: {name}",
       "description": "{why} Its devices stay in Home Assistant as unavailable. Disconnect it in the Xenia panel, or ask for a new link."
@@ -84,6 +88,18 @@
     "key_rolled_back": {
       "title": "This home's key was replaced after the backup it was restored from",
       "description": "The backup from {date} holds a key this home already retired. Open Xenia and use Rotate key now with your newest recovery kit. Until then every share that can control something stays paused."
+    },
+    "new_links_restored": {
+      "title": "Xenia: {n} share(s) got a new link after a restore",
+      "description": "The backup from {date} held links you had already replaced with new ones. So that no older link works again, Xenia gave those shares a new link: {names}. Open Xenia, copy each new link and send it to the people it is for. A home on one of those links needs the new link pasted in."
+    }
+  },
+  "exceptions": {
+    "switch_gone": {
+      "message": "This share has no switch any more. Turn it on in the Xenia panel."
+    },
+    "switch_refused": {
+      "message": "The share could not be turned on: {why}"
     }
   },
   "entity": {

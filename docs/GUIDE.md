@@ -6,6 +6,9 @@ The [README](../README.md) is the short version. This page has every step and se
 - [Intercom](#intercom)
 - [Notifications](#notifications)
 - [Speak to the house](#speak-to-the-house)
+- [Bring an ended share back](#bring-an-ended-share-back)
+- [Ready-made shares](#ready-made-shares)
+- [Make your links work from outside](#make-your-links-work-from-outside)
 - [Receive (in another Home Assistant)](#receive-in-another-home-assistant)
 - [Alerts and automations](#alerts-and-automations)
 - [History](#history)
@@ -47,6 +50,10 @@ A lock or an alarm that asks for its own code asks for it on the phone page and 
 Doorbells and other event entities (a button that fires an event) can be shared, under **Doorbells and buttons**. The phone page shows the last press, "Rang at 14:02", with nothing to press.
 
 Locks, garage doors, covers, valves and alarms send you a notification every time someone uses them through a share, with the person's name. Home Assistant's own **Logbook** shows it too, next to the device, with the person's name.
+
+**The address in the link** (More options): **Automatic** (Home Assistant's outside address, or the home network one when there is none), **Outside address**, **Home network only** (the link opens only on your Wi-Fi: a guest staying in the house), or **My own https address** (a domain of yours that reaches this Home Assistant over https; **Check it** asks it from your home). The link and QR code change with it; the secret stays the same.
+
+Each share shows when it was **last opened from outside** your home network, and whether over https. That is what really happened, so it is the best proof that links work.
 
 ## Intercom
 
@@ -213,6 +220,62 @@ plain http address at home, typing still works.
 **Activity.** Each message is a line in the share's activity and in the Logbook: who, which
 speakers, typed or voice, and how long. The words and the recording are not kept.
 
+## Bring an ended share back
+
+*All the options on one page, with which one to use when: [Every way to share, switch and renew a link](SHARE-OPTIONS.md).*
+
+An ended share's card offers the way back that fits how it ended:
+
+| How it ended | Button | What happens |
+|---|---|---|
+| Its end passed | **Extend** | Choose a new end. The same link works again; people keep their codes, and a home on the link connects again by itself. |
+| Its opens were used up | **Add opens** | Choose how many more. The same link works again. |
+| You turned it off | **Turn on with a new link** (the main button) | The same share comes back on, with its card, settings, people and history, under a **new link**. The old link never works again. People keep their codes and sign in again on the new link; another home on the link stops with a plain message and needs the new link pasted in. |
+| You turned it off | **Share again** | A new share with the same devices, access, limits, people and times, and a **new link**. People keep their codes but sign in again on the new link; another home needs the new link pasted in. The old link never works again. |
+| You turned it off | **Turn on again (same link)…** | The old link works again, for anyone who still has it, including anyone you turned it off for. Xenia asks first. A backup restored later does not turn it off again. |
+
+**Share again** is also on shares that ended or were used up. Live views, notifications and recorded messages are not brought back; they start fresh. Each step is in Activity ("You extended Guest room until Sun 18:00", "You shared Guest room again as Guest room").
+
+### A new link, and turning a share on and off
+
+- **New link…** on a share that is on gives it a new link now, without turning it off. Xenia asks first: "Anyone using the old link will be shut out. Make a new link?" Pages open on the old link end at once, and so do live views and notifications that were started on it; a home on it stops (paste the new link there to connect again). People keep their codes and sign in again.
+- **Turning on and off** on a share's card holds two choices for that share:
+  - **When this share is turned back on:** **a new link (recommended)**, or **the same link**. This decides which button comes first on the card once the share is off. A new link is the default: anyone who kept the old link stays out.
+  - **Show a switch for this share** (off unless you turn it on, share by share): a Home Assistant switch named after the share, like **Guest room share**, for a dashboard or an automation. Turning it on **always** makes a new link, whatever you chose above; turning it off turns the share off. The new link is shown only in the Xenia panel, and, if you pick one, sent with a notify service of yours (your phone). The switch itself never holds the link. **Anyone who can see the switch in Home Assistant can flip it**, including non-admin users, so turn it on only for shares where that is all right.
+- Every new link is written to Xenia's restore journal. If you restore an older backup, a share whose link you replaced after that backup gets yet another new link (never the old one back), and Repairs tells you which shares need their new link handed out.
+- Activity says each step: "You made a new link for Guest room; the old link no longer works", "The Guest room share was turned on from its switch, with a new link".
+
+## Ready-made shares
+
+**Save as ready-made** on any share keeps what it shares, the access and limits, and how long it lasts, under a name: Guest room, Babysitter tonight, Neighbour while away. It never keeps people, codes or the link.
+
+To use one: **New share → Ready-made shares → Use**, type a name, **Share**. You get a new share with a new link, called "Guest room: Anna". When it asks for codes, the name you type is the person it is for, with a new code of their own. Using one can never add a device or widen access: it makes exactly what was saved. **Edit** renames one or changes how long its shares last; to change what it shares, make a share the way you want it and save it as ready-made over the old one. **Delete** removes it; shares already made from it stay as they are.
+
+## Make your links work from outside
+
+A link carries your Home Assistant's address. The Xenia panel checks that address from your home (**Can people reach you?**, at the top, and before each new link) and raises a Repairs issue while links can't open from outside. It asks only your own address, never another service. Some routers can't reach their own public address from inside the home; then the check can't tell, and the share card's **last opened from outside** is the proof.
+
+### Set the outside address
+
+**Settings → System → Network → Home Assistant URL**: the address people reach your Home Assistant at from outside, such as `https://home.example.com`. Not a home network address (192.168…, 10…, `homeassistant.local`, `homeassistant:8123`): with one of those, or none, links only open on your Wi-Fi. Home Assistant Cloud fills this in for you when remote access is on.
+
+### Use https
+
+Plain `http` from outside works on a phone, but nothing is encrypted, and another Home Assistant refuses such links. If your outside address starts with `https://` but Home Assistant answers there without a certificate (for example `https://<name>.synology.me:8123` pointing straight at Home Assistant), links will not open at all. Put https in front of Home Assistant with one of these, then set the outside address to what it gives you and close the raw 8123 port on your router:
+
+- **Home Assistant Cloud**: remote access, nothing to set up on the router.
+- **A Cloudflare tunnel** (the add-on): no open port at all.
+- **Your NAS or router's reverse proxy** (Synology: Login Portal → Advanced → Reverse Proxy, from `https://<name>.synology.me` to Home Assistant on port 8123, with a Let's Encrypt certificate for that name). Allow websockets, and add the proxy to `trusted_proxies` in Home Assistant's `http:` settings.
+- **Nginx Proxy Manager or Caddy**, the same way.
+
+### Certificates
+
+A certificate the box made for itself, or one that ran out, is refused by phones. One made for another name is refused too. Use one from a public authority, such as Let's Encrypt, for the exact name in your outside address.
+
+### Check your link works
+
+Open a link on a phone with Wi-Fi off. The share card then shows **last opened from outside**, and whether over https.
+
 ## Receive (in another Home Assistant)
 
 **Sidebar → Xenia → Received → paste the link** (and the code, if the share asks for one). Or **Settings → Devices & services → Xenia → Configure → Connect to a share**.
@@ -244,7 +307,7 @@ Each connection is one device; each shared item is an entity under it, of the sa
 | doorbell or other event | event: when the one over there fires, this one fires the same event type, so an automation here can trigger on it. A press that arrives more than two minutes late (after an outage) does not fire |
 | anything else | sensor showing its state |
 
-When the owner edits the share, new items appear here by themselves. If the owner renames a device, your entity keeps its id and your automations keep working. If the owner turns the share off or signs your home out, the entities become unavailable and a repair notice explains why.
+When the owner edits the share, new items appear here by themselves. If the owner renames a device, your entity keeps its id and your automations keep working. If the owner turns the share off or signs your home out, the entities become unavailable and a repair notice explains why. If the share ended, ran out of opens or was turned off, this home tries again by itself, less and less often (for a month), so it comes back when the owner extends it or turns it on again; **Try again** under Received tries at once. A share the owner shared again under a new link needs the new link pasted in.
 
 **While the other home cannot be reached** (its internet is down, say), its devices here show **unknown**, never the last state they sent, which may be wrong by now. Pressing one fails at once with "Could not reach ‹home›. Nothing was done."; nothing is queued for later. Each connection also has a **Connection** sensor (connected, offline, ended, and when the share ends), made for widgets that show a connection only while it matters.
 

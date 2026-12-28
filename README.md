@@ -14,11 +14,11 @@
 
 **Xenia** lets you share parts of your Home Assistant: a porch light with the neighbours, the front door with a dog sitter for one night, a sensor with family in another town. You choose the devices, whether each one is see-only or can be controlled, and for how long. One link works on a phone and in another Home Assistant. Nothing sits in the middle: no account, no Xenia cloud, no server of ours.
 
-*Xenia* (ZEE-nee-a) is the old Greek word for the bond between a host and a guest.
+*Xenia* (ZEE-nee-a) is the old Greek word for the bond between a host and a guest. Not related to Xenia espresso machines or the Xenia emulator.
 
 > **First public release (1.0.1).** Every change runs through hundreds of automated end-to-end checks on linked test homes. Questions and ideas are welcome in [Discussions](https://github.com/scifx-homes/xenia/discussions), bugs in [Issues](https://github.com/scifx-homes/xenia/issues).
 
-[Watch what Xenia is for (3:54)](https://scifx.homes/xenia/) · [all the videos](https://scifx.homes/xenia/#watch) · [How to use it](docs/GUIDE.md) · [What it protects](docs/PROTECTION.md)
+[Watch what Xenia is for (3:54)](https://scifx.homes/xenia/) · [all the videos](https://scifx.homes/xenia/#watch) · [How to use it](docs/GUIDE.md) · [Every way to share](docs/SHARE-OPTIONS.md) · [What it protects](docs/PROTECTION.md)
 
 ## What it does
 
@@ -90,15 +90,18 @@ If the other home goes offline, its devices show **unknown**, never an old state
 
 Home Assistant 2026.12.2 or later. If yours is older, update Home Assistant first.
 
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=scifx-homes&repository=xenia&category=integration)
+[![Open your Home Assistant instance and start setting up Xenia.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=xenia)
+
 1. **Download Xenia.** In the **Marketplace**, add `https://github.com/scifx-homes/xenia` as a custom repository of type **Integration**, then download **Xenia**. The first time you add a custom repository, the Marketplace asks you to connect it to GitHub once; it only reads public information. A listing in the Marketplace is on its way. Or copy `custom_components/xenia` from the [latest release](https://github.com/scifx-homes/xenia/releases) into your `config/custom_components/`.
 2. **Restart** Home Assistant.
 3. **Settings → Devices & services → Add integration → Xenia.** One entry does both sharing and receiving. **Xenia** appears in the sidebar for admins.
 
-For links to work away from home, your Home Assistant must already be reachable from outside, through Home Assistant Link (formerly Home Assistant Cloud), a tunnel or a reverse proxy, with an **external URL** set (Settings → System → Network). Use https: talking back, notifications and recorded messages need it. Xenia adds no server of its own; it answers through Home Assistant's web server.
+For links to work away from home, your Home Assistant must already be reachable from outside, through Home Assistant Link (formerly Home Assistant Cloud), a tunnel or a reverse proxy, with an **external URL** set (Settings → System → Network). Use https: talking back, notifications and recorded messages need it. Xenia adds no server of its own; it answers through Home Assistant's web server. The Xenia panel checks that address for you (**Can people reach you?**, at the top) and says in one sentence what is wrong, if anything: see [Make your links work from outside](docs/GUIDE.md#make-your-links-work-from-outside).
 
 ## Quick start
 
-**Share:** sidebar → **Xenia → New share** → name it → pick devices (see only or can control) → choose how long → **Create** → copy the link, show the QR, or send it from your phone.
+**Share:** sidebar → **Xenia → New share** → name it → pick devices (see only or can control) → choose how long → **Create** → copy the link, show the QR, or send it from your phone. **Save as ready-made** on a share you will make again (a guest room, a babysitter), and next time it is: pick it, type a name, **Share**.
 
 **Receive in another Home Assistant:** sidebar → **Xenia → Received** → paste the link (and the code, if the share asks for one). **Add a dashboard for it** gives you a "Shared with me" page laid out the way the other home laid it out.
 
@@ -155,15 +158,18 @@ python tools/check_push.py           # notifications, no Home Assistant needed
 python tools/check_announce.py       # speaking to the house, no Home Assistant needed
 python tools/check_activity.py       # the Activity tab, no Home Assistant needed
 python tools/check_visitors.py       # the person sensors, no Home Assistant needed
+python tools/check_reach.py          # "Can people reach you?" against stand-in homes on 127.0.0.1
+python tools/check_errors.py         # error text in the panel is always words (needs node), no Home Assistant needed
+python tools/e2e_bring_back.py --restart  # 154 checks: extend, share again, new links, link address, ready-made
 python tools/e2e_xenia.py --restart  # 382 checks on two real Home Assistants
 python tools/e2e_two_house.py --restart  # 86 checks: two homes over a cable the test can cut
-python tools/e2e_intercom.py <url> <config>     # 73 checks: a test camera, live and talking
+python tools/e2e_intercom.py <url> <config>     # 77 checks: a test camera, live and talking
 python tools/e2e_intercom_page.py <url> <config> <out>  # 50 checks: the same on the phone page
-python tools/e2e_push.py <url> <config>         # 73 checks: notifications, end to end
+python tools/e2e_push.py <url> <config>         # 78 checks: notifications, end to end
 python tools/e2e_push_page.py <url> <config> <out>      # 48 checks: the page and its service worker
 python tools/e2e_announce.py <url> <config>     # 87 checks: messages on test speakers
-python tools/e2e_announce_page.py <url> <config> <out>  # 51 checks: the same on the phone page
-python tools/e2e_visitors.py <url> <config>     # 33 checks: the person sensors on a test camera
+python tools/e2e_announce_page.py <url> <config> <out>  # 52 checks: the same on the phone page
+python tools/e2e_visitors.py <url> <config>     # 34 checks: the person sensors on a test camera
 python tools/check_scifx.py <config>  # a home's .scifx against the format's definitions
 ```
 

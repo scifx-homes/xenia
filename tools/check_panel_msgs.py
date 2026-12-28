@@ -98,11 +98,112 @@ async def main():
         ok, r2 = await a({"type": "xenia/update", "share_id": row["id"], "limits": {"watchers": "lots"}})
         ck("a bad limit is refused", not ok, str(r2))
         await a({"type": "xenia/revoke", "share_id": row["id"]})
+        await panel_error(a)
         await limits(a)
         await homes(a, b)
         await recovery(a)
+        await bring_back(a, b)
     print("\n  %d of %d" % (sum(results), len(results)))
     return 0 if all(results) else 1
+
+
+async def panel_error(a):
+    """1.0.2: a failure the panel shows goes to the Home Assistant log at debug (GitHub
+    discussion #4), as the panel sends it. The dev homes log custom_components.xenia at debug."""
+    tag = "check-%d" % int(asyncio.get_running_loop().time() * 1000)
+    ok, r = await a({"type": "xenia/panel_error", "what": "Could not load your shares",
+                     "text": "Lost the connection to Home Assistant.", "tab": "received",
+                     "detail": '{"type":"result","success":false,"error":{"code":3,"message":"Connection lost"}} ' + tag})
+    ck("panel_error, as the panel sends it", ok and r == {"ok": True}, str(r))
+    ok, r = await a({"type": "xenia/panel_error", "what": "x", "text": "y" * 501})
+    ck("panel_error: an over-long text is refused, not logged", not ok, str(r))
+    log = os.path.join(DEV, HA_A, "home-assistant.log")
+    line = ""
+    for _ in range(20):
+        try:
+            with open(log, encoding="utf-8", errors="replace") as f:
+                line = next((ln for ln in f if tag in ln), "")
+        except OSError:
+            pass
+        if line:
+            break
+        await asyncio.sleep(0.5)
+    ck("...and it is in the Home Assistant log, at debug, saying what failed and why",
+       "DEBUG" in line and "Panel (received tab): Could not load your shares: Lost the connection" in line, line[:300])
+
+
+async def bring_back(a, b):
+    """1.0.2: can people reach you, the ways back, the link's address, ready-made shares,
+    as the panel sends them."""
+    ok, r = await a({"type": "xenia/reach", "force": False})
+    ck("reach, as the header asks it", ok and r["level"] and r["say"], str(r)[:200])
+    ok, r = await a({"type": "xenia/reach", "url": "https://home.example.org", "force": True})
+    ck("reach for one's own address (Check it)", ok and r["url"] == "https://home.example.org", str(r)[:200])
+    ents = [{"entity_id": "light.living_lamp", "access": "control"}]
+    ok, row = await a({"type": "xenia/create", "label": "Panel ways back", "entities": ents, "hours": 1, "max_uses": 2,
+                       "address": {"mode": "custom", "url": "https://home.example.org"}})
+    ck("create with the link's address", ok and row["address"]["mode"] == "custom", str(row)[:200])
+    sid = row["id"]
+    ok, r = await a({"type": "xenia/update", "share_id": sid, "address": None})
+    ck("update: back to automatic (the panel sends null)", ok and r["address"]["mode"] == "auto", str(r)[:200])
+    ok, r = await a({"type": "xenia/extend", "share_id": sid, "hours": 24})
+    ck("Extend, as the dialog sends it", ok and r["status"] == "active", str(r)[:200])
+    ok, r = await a({"type": "xenia/extend", "share_id": sid, "no_end": True})
+    ck("Extend with no end", ok and r["until"] is None)
+    ok, r = await a({"type": "xenia/extend", "share_id": sid, "add_opens": 3})
+    ck("Add opens", ok and r["max_uses"] == 5, str(r)[:200])
+    ok, p = await a({"type": "xenia/preset_save", "share_id": sid, "name": "Panel ready-made"})
+    ck("Save as ready-made", ok and p["preset"]["name"] == "Panel ready-made", str(p)[:200])
+    pid = p["preset"]["id"] if ok else "x"
+    ok, r = await a({"type": "xenia/preset_save", "share_id": sid, "name": "Panel ready-made", "replace": pid})
+    ck("Save as ready-made, replacing", ok and r["preset"]["id"] == pid)
+    ok, r = await a({"type": "xenia/preset_update", "preset_id": pid, "hours": 24, "name": "Panel ready-made 2"})
+    ck("Edit a ready-made share", ok and r["preset"]["name"] == "Panel ready-made 2")
+    ok, r = await a({"type": "xenia/preset_update", "preset_id": pid, "no_end": True})
+    ck("Edit a ready-made share: no end", ok and r["preset"]["no_end"])
+    ok, r = await a({"type": "xenia/presets"})
+    ck("the list", ok and any(x["id"] == pid for x in r["presets"]))
+    ok, used = await a({"type": "xenia/preset_use", "preset_id": pid, "name": "Sam"})
+    ck("Use: a name, Share", ok and used["label"] == "Panel ready-made 2: Sam", str(used)[:200])
+    await a({"type": "xenia/revoke", "share_id": sid})
+    ok, again = await a({"type": "xenia/share_again", "share_id": sid, "hours": 3})
+    ck("Share again, as the dialog sends it", ok and again["id"] != sid and again["link"], str(again)[:200])
+    ok, again2 = await a({"type": "xenia/share_again", "share_id": sid, "label": "Panel again", "no_end": True})
+    ck("Share again with a new name, no end", ok and again2["label"] == "Panel again" and again2["until"] is None)
+    ok, r = await a({"type": "xenia/turn_on_again", "share_id": sid, "sure": True})
+    ck("Turn on again, after the warning", ok and r["status"] == "active", str(r)[:200])
+    link0 = r.get("link") if ok else None
+    ok, r = await a({"type": "xenia/new_link", "share_id": sid})
+    ck("New link without the confirmation: refused", not ok)
+    ok, r = await a({"type": "xenia/new_link", "share_id": sid, "sure": True})
+    ck("New link, after 'Anyone using the old link will be shut out'", ok and r["status"] == "active"
+       and r["link"] and r["link"] != link0 and r["id"] == sid and r["link_made"]["by"] == "panel", str(r)[:200])
+    await a({"type": "xenia/revoke", "share_id": sid})
+    ok, r = await a({"type": "xenia/info"})
+    row = next((x for x in r["shares"] if x["id"] == sid), {}) if ok else {}
+    ck("a turned-off card: Turn on with a new link first", row.get("back", [None])[0] == "turn_on_new_link"
+       and row.get("back_on") == "new", row.get("back"))
+    ok, r = await a({"type": "xenia/turn_on_new_link", "share_id": sid})
+    ck("Turn on with a new link, as the dialog sends it", ok and r["status"] == "active" and r["id"] == sid, str(r)[:200])
+    ok, r = await a({"type": "xenia/notify_services"})
+    ck("the notify services for the switch, never the one every user sees", ok and isinstance(r["services"], list)
+       and "notify.persistent_notification" not in r["services"], str(r)[:200])
+    ok, r = await a({"type": "xenia/share_options", "share_id": sid, "back_on": "same", "switch": True,
+                     "switch_notify": None})
+    ck("Turning on and off: the same link, a switch", ok and r["back_on"] == "same" and r["switch"]
+       and r["switch"]["notify"] is None, str(r)[:200])
+    ok, r = await a({"type": "xenia/share_options", "share_id": sid, "back_on": "new", "switch": False,
+                     "switch_notify": None})
+    ck("...and back: a new link, no switch", ok and r["back_on"] == "new" and r["switch"] is None, str(r)[:200])
+    ok, r = await a({"type": "xenia/share_options", "share_id": sid, "back_on": "old"})
+    ck("an unknown choice is refused", not ok)
+    ok, r = await b({"type": "xenia/link_retry", "link_id": "nope"})
+    ck("Try again on a connection that isn't there: a plain error", not ok and r.get("message"))
+    ok, r = await a({"type": "xenia/preset_delete", "preset_id": pid})
+    ck("Delete a ready-made share", ok)
+    for x in (sid, used.get("id") if isinstance(used, dict) else None, again.get("id"), again2.get("id")):
+        if x:
+            await a({"type": "xenia/revoke", "share_id": x})
 
 
 async def _pinned(a, sid, want=True):

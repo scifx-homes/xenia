@@ -882,6 +882,247 @@ ck("cap: create and edit replies carry the cut",
    ws_src.count("_with_cut(_row(hass,") == 2 and "ents[:MAX_ENTITIES]" not in ws_src)
 ck("cap: the panel shows it after create and edit", "s.cut_say" in panel_src and "row.cut_say" in panel_src)
 
+import json  # noqa: E402
+
+
+def raises_value(fn):
+    try:
+        fn()
+    except ValueError:
+        return True
+    return False
+
+# ---------------------------------------------------------------- 1.0.2: the link's address
+def _bad_addr(u):
+    try:
+        G.clean_custom_url(u)
+    except ValueError:
+        return True
+    return False
+
+
+ck("address: automatic is stored as nothing", G.clean_address({"mode": "auto"}) == {} and G.clean_address(None) == {})
+ck("address: external and internal", G.clean_address({"mode": "external"}) == {"mode": "external"}
+   and G.clean_address({"mode": "internal", "url": "https://x.example"}) == {"mode": "internal"})
+ck("address: a custom https domain, cleaned",
+   G.clean_address({"mode": "custom", "url": " https://Home.Example.org/ "}) == {"mode": "custom",
+                                                                               "url": "https://home.example.org"})
+ck("address: a port is kept, 443 dropped", G.clean_custom_url("https://h.example.org:8443") == "https://h.example.org:8443"
+   and G.clean_custom_url("https://h.example.org:443") == "https://h.example.org")
+for u in ("http://h.example.org", "h.example.org", "https://", "https://h.example.org/path", "https://h.example.org?x=1",
+          "https://h.example.org#k=1", "https://user@h.example.org", "https://user:pw@h.example.org",
+          "https://192.168.1.4", "https://203.0.113.9", "https://homeassistant", "https://ha.local",
+          "https://h_x.example.org", "https://-h.example.org", "https://h.example.org:99999", "ftp://h.example.org",
+          "https://" + "a" * 250 + ".org", None, 7, ""):
+    ck(f"address: refused: {str(u)[:40]}", _bad_addr(u))
+ck("address: an unknown mode is refused", raises_value(lambda: G.clean_address({"mode": "elsewhere"})))
+ab = _share3(entities=[G.Scoped("light.x", "view")])
+urls = {"base": "https://ext.example.org", "external": "https://ext.example.org", "internal": "http://192.168.1.5:8123"}
+ck("link base: automatic is the home's", G.link_base(ab, urls) == ("https://ext.example.org", None))
+ab.address = {"mode": "internal"}
+ck("link base: home network", G.link_base(ab, urls) == ("http://192.168.1.5:8123", None))
+ab.address = {"mode": "external"}
+ck("link base: outside address, and none when there is none",
+   G.link_base(ab, urls)[0] == "https://ext.example.org"
+   and G.link_base(ab, {"base": "http://192.168.1.5:8123", "internal": "http://192.168.1.5:8123"})[0] is None)
+ab.address = {"mode": "custom", "url": "https://mine.example.net"}
+ck("link base: one's own address", G.link_base(ab, urls) == ("https://mine.example.net", None))
+ab.address = {"mode": "custom", "url": "http://evil.example.net"}
+ck("link base: a bad own address on disk makes no link", G.link_base(ab, urls)[0] is None)
+ck("link base: the address is not signed (where the link points, not what it reaches)",
+   b"mine.example" not in ab.signed_part() and b"evil" not in ab.signed_part())
+
+# ---------------------------------------------------------------- 1.0.2: share again
+old = G.Share(id="s-old", label="Guest room", kind="person",
+              entities=[G.Scoped("lock.front", "control", reg_id="r1", confirm=True),
+                        G.Scoped("climate.guest", "control", reg_id="r2", clamp={"temperature": [19, 23]}),
+                        G.Scoped("sensor.t", "view", reg_id="r3")],
+              secret_sha256=G.hash_secret("old-secret"), secret="old-secret", created=1000.0, valid_from=1000.0,
+              until=1000.0 + 7200, max_uses=3, uses=3, revoked=1500.0, auth=True,
+              limits={"every": 30}, history={"hours": 24}, opens_on={}, home_key="ab" * 32, home_pinned=1100.0,
+              home_authority="b.home", home_n=1, homes={"tok": {"key": "ab" * 32}}, sessions={"x": {"person": "p"}},
+              passes={"y": {}}, credentials=[{"id": "c-1", "kind": "wifi", "ssid": "Guest", "security": "WPA",
+                                              "secret": "wifi-pw-123"}],
+              outside={"at": 1200.0, "https": True, "by": "phone"}, address={"mode": "external"})
+ann = G.add_person(old, "Ann", "ann-code-1")
+ann.windows = [{"days": ["mon"], "from": "09:00", "to": "12:00"}]
+bo = G.add_person(old, "Bo")
+gone = G.add_person(old, "Gone")
+G.remove_person(old, gone.id)
+before = json.dumps(old.to_dict(), sort_keys=True)
+new, sec_new, left = G.again_from(old, "Guest room (again)", 5000.0, 5000.0 + 7200)
+ck("share again: a new id and a newly made secret", new.id != old.id and sec_new != "old-secret"
+   and new.secret == sec_new and new.secret_sha256 == G.hash_secret(sec_new) and len(sec_new) >= 40)
+ck("share again: the old share is not touched", json.dumps(old.to_dict(), sort_keys=True) == before)
+ck("share again: the old secret does not open the new share", refused(lambda: G.judge_open(new, "old-secret", 5001.0),
+                                                                       "bad_secret"))
+ck("share again: the new secret does not open the old one",
+   refused(lambda: G.judge_open(old, sec_new, 5001.0), "bad_secret")
+   and refused(lambda: G.judge_open(old, "old-secret", 5001.0), "revoked"))
+ck("share again: the new one is open, from now, uses at zero", G.judge_open(new, sec_new, 5001.0) is new
+   and new.uses == 0 and new.valid_from == 5000.0 and new.revoked is None and new.max_uses == 3)
+ck("share again: the same devices, access, limits and code-again",
+   [(e.entity_id, e.access, e.clamp, e.confirm, e.reg_id) for e in new.entities]
+   == [(e.entity_id, e.access, e.clamp, e.confirm, e.reg_id) for e in old.entities])
+ck("share again: the same settings", new.auth and new.limits == old.limits and new.history == {"hours": 24}
+   and new.kind == "person" and new.address == {"mode": "external"})
+ck("share again: the people still on it, with their own codes and times, hashed for the new share",
+   [p.name for p in new.people] == ["Ann", "Bo"] and new.people[0].code == ann.code
+   and new.people[0].code_sha256 == G.hash_code(new.id, ann.code) != ann.code_sha256
+   and new.people[0].windows == ann.windows and new.people[0].id != ann.id and left == [])
+ck("share again: Ann's code signs in on the new share", G.sign_in(new, "ann-code-1", 5001.0)[1].name == "Ann")
+ck("share again: nobody is signed in, no home is pinned, no pass or token carried",
+   len(new.sessions) == 1 and not new.passes and not new.homes and new.home_key is None and new.home_authority is None)
+ck("share again: nothing is carried that says how it was used", new.outside == {} and new.last_used is None)
+ck("share again: the Wi-Fi network, under a new id", new.credentials[0]["ssid"] == "Guest"
+   and new.credentials[0]["secret"] == "wifi-pw-123" and new.credentials[0]["id"] != "c-1")
+ck("share again: a co-owner is never carried over", G.again_from(
+    G.Share(id="s-c", label="Co", kind="home", entities=[G.Scoped("light.x", "control")],
+            secret_sha256=G.hash_secret("z"), created=1.0, co_owner="c.home", revoked=2.0), "Co", 10.0)[0].co_owner is None)
+past = G.Share(id="s-p", label="Past", kind="any", entities=[G.Scoped("sensor.t", "view")],
+               secret_sha256=G.hash_secret("z"), created=1.0, history={"from": 10.0, "to": 20.0}, revoked=30.0)
+ck("share again: a fixed history period long past is not carried",
+   G.again_from(past, "Past", 10.0 + 400 * 86400)[0].history == {}
+   and G.again_from(past, "Past", 100.0)[0].history == {"from": 10.0, "to": 20.0})
+ck("opens left", G.opens_left(old) == 0 and G.opens_left(new) == 3 and G.opens_left(past) is None)
+
+# ---------------------------------------------------------------- 1.0.2: ready-made shares
+pre = G.preset_from(old, "Guest room", 6000.0)
+blob = json.dumps(pre)
+ck("ready-made: no link secret, no person, no code, no session, no home",
+   "old-secret" not in blob and old.secret_sha256 not in blob and "ann-code" not in blob and "Ann" not in blob
+   and ann.code_sha256 not in blob and "tok" not in blob and "ab" * 32 not in blob and "people" not in pre
+   and "sessions" not in pre and "secret_sha256" not in pre)
+ck("ready-made: what and how, and for how long", pre["dur"] == {"hours": 2.0} and pre["auth"] and pre["max_uses"] == 3
+   and [e["access"] for e in pre["entities"]] == ["control", "control", "view"] and pre["windows"] == ann.windows)
+ck("ready-made: needs a name", raises_value(lambda: G.preset_from(old, "  ")))
+made, msec = G.share_from_preset(pre, "Guest room: Cy", "Cy", 7000.0)
+ck("ready-made, used: a new share with a new secret", made.id not in (old.id, new.id) and msec not in (sec_new, "old-secret")
+   and G.judge_open(made, msec, 7001.0) is made)
+ck("ready-made, used: exactly the devices and access it holds", [(e.entity_id, e.access, e.clamp, e.confirm)
+                                                                for e in made.entities]
+   == [(e.entity_id, e.access, e.clamp, e.confirm) for e in old.entities])
+ck("ready-made, used: the one person it is for, with a new code and its times", [p.name for p in made.people] == ["Cy"]
+   and made.people[0].code and made.people[0].windows == ann.windows and made.auth)
+ck("ready-made, used: lasts as long as it says", made.until == 7000.0 + 7200 and made.valid_from == 7000.0)
+ck("ready-made, used: asks for the person when it asks for codes",
+   raises_value(lambda: G.share_from_preset(pre, "Guest room", "  ", 7000.0)))
+pub = G.preset_from(G.Share(id="s-pub", label="Pub", kind="any", entities=[G.Scoped("sensor.t", "view")],
+                            secret_sha256=G.hash_secret("z"), created=1.0, public=True,
+                            limits=dict(G.PUBLIC_LIMITS)), "Porch", 1.0)
+ck("ready-made: no end is kept", pub["dur"] == {"no_end": True}
+   and G.share_from_preset(pub, "Porch", None, 9.0)[0].until is None)
+tam = json.loads(json.dumps(pub))
+tam["entities"][0]["access"] = "control"
+ck("ready-made: a public one stays see-only, even if its file says control",
+   G.share_from_preset(tam, "Porch", None, 9.0)[0].entities[0].access == "view")
+tam2 = json.loads(json.dumps(pre))
+tam2["entities"][0]["access"] = "owner"
+ck("ready-made: an unknown access on disk is see-only, never more",
+   G.share_from_preset(tam2, "Guest room: Dee", "Dee", 9.0)[0].entities[0].access == "view")
+tam3 = json.loads(json.dumps(pre))
+tam3["presence"] = "exact"
+ck("ready-made: a presence setting the form would not take is refused",
+   raises_value(lambda: G.share_from_preset(tam3, "Guest room: Eve", "Eve", 9.0)))
+tam4 = json.loads(json.dumps(pre))
+tam4["credentials"][0]["kind"] = "door-code"
+ck("ready-made: a credential the form would not take is refused",
+   raises_value(lambda: G.share_from_preset(tam4, "Guest room: Eve", "Eve", 9.0)))
+ck("ready-made: duration", G.clean_preset_dur({"hours": 3}) == {"hours": 3.0}
+   and G.clean_preset_dur({"no_end": True}) == {"no_end": True}
+   and raises_value(lambda: G.clean_preset_dur({"hours": 0})) and raises_value(lambda: G.clean_preset_dur({"hours": True})))
+
+# ---- a new link for the same share (issue #3)
+_k = Ed25519PrivateKey.generate()
+rs, rsec = make(id="s-rot", auth=True, until=None, max_uses=None)
+G.add_person(rs, "Anna", "4455-6677", 1000.0)
+tok, _who = G.sign_in(rs, "4455-6677", 1001.0)
+G.issue_pass(rs, 1001.0)
+G.pin_home(rs, "ab" * 32, ("other.home",), 1002.0, authority="other.home", n=0)
+htok = G.issue_home_token(rs, "ab" * 32, "Other", 1002.0)
+rs.signature = G.sign(_k, rs)
+before_id, before_people, before_label = rs.id, [p.id for p in rs.people], rs.label
+old_sha = rs.secret_sha256
+old_k = G.conn_key(old_sha, rs.id, "n1", "c1", "ab" * 32, "cd" * 32)
+nsec, dropped = G.new_link(rs, 2000.0, by="panel")
+rs.signature = G.sign(_k, rs)
+ck("new link: a newly made secret, not the old one", nsec != rsec and rs.secret == nsec
+   and rs.secret_sha256 == G.hash_secret(nsec) and rs.secret_sha256 != old_sha)
+ck("new link: the same share (id, name, people)", rs.id == before_id and rs.label == before_label
+   and [p.id for p in rs.people] == before_people)
+ck("new link: the old secret is refused", refused(lambda: G.judge_open(rs, rsec, 2001.0), "bad_secret"))
+ck("new link: the new secret opens it", G.judge_open(rs, nsec, 2001.0) is rs)
+ck("new link: sessions made under the old secret are gone (sign in again)",
+   rs.sessions == {} and refused(lambda: G.judge_session(rs, tok), "sign_in"))
+ck("new link: people keep their codes", G.sign_in(rs, "4455-6677", 2002.0)[1].name == "Anna")
+ck("new link: open passes are gone", rs.passes == {})
+ck("new link: the pinned home and its tokens are gone", rs.home_key is None and rs.homes == {}
+   and refused(lambda: G.judge_home(rs, htok), "home_proof"))
+ck("new link: what was dropped is counted", dropped == {"sessions": 1, "homes": 1})
+ck("new link: a home's connection key from the old secret is not the new one's",
+   G.conn_key(rs.secret_sha256, rs.id, "n1", "c1", "ab" * 32, "cd" * 32) != old_k)
+ck("new link: when and how it was made is kept", rs.link_made == {"at": 2000.0, "by": "panel"})
+ck("new link: signed again, it verifies", G.verify(_k.public_key(), rs))
+stale = G.Share.from_dict(rs.to_dict())
+stale.secret_sha256 = old_sha
+ck("new link: the old secret put back on disk breaks the signature", not G.verify(_k.public_key(), stale))
+x, _ = make()
+G.new_link(x, 5.0, by="sneaky")
+ck("new link: only panel, switch or restore are kept as how", x.link_made["by"] == "panel")
+co, _ = make(co_owner="friend.home", until=None)
+G.new_link(co, 5.0)
+ck("new link: a co-owner stays named (only that home can take the new link)", co.co_owner == "friend.home"
+   and co.home_key is None)
+ho, _ = make(home_only=True)
+G.new_link(ho, 5.0)
+ck("new link: 'only the home on the link' stays as the owner set it", ho.home_only)
+
+e1, _ = make(valid_from=1000.0, until=1000.0 + 7200, max_uses=3, uses=3)
+did = G.renew_ended(e1, 50000.0)
+ck("switch on: an end that passed starts again, as long as it was",
+   e1.valid_from == 50000.0 and e1.until == 50000.0 + 7200 and "until" in did)
+ck("switch on: used-up opens start again, as many as it had", e1.max_uses == 6 and "max_uses" in did)
+e2, _ = make(valid_from=1000.0, until=90000.0, max_uses=5, uses=1)
+ck("switch on: nothing renewed that has not ended", G.renew_ended(e2, 50000.0) == [] and e2.until == 90000.0
+   and e2.max_uses == 5)
+e3, _ = make(until=None)
+ck("switch on: no end stays no end", G.renew_ended(e3, 50000.0) == [] and e3.until is None)
+
+ck("back on: new or same, nothing else", G.clean_back_on("new") == "new" and G.clean_back_on("same") == "same"
+   and raises_value(lambda: G.clean_back_on("old")) and raises_value(lambda: G.clean_back_on(None)))
+ck("a new share's choice is a new link", make()[0].back_on == "new")
+ck("notify: a service name", G.clean_notify("notify.mobile_app_anna") == "notify.mobile_app_anna"
+   and G.clean_notify("mobile_app_anna") == "notify.mobile_app_anna" and G.clean_notify("") is None
+   and G.clean_notify(None) is None)
+ck("notify: never the notification every user sees",
+   raises_value(lambda: G.clean_notify("notify.persistent_notification"))
+   and raises_value(lambda: G.clean_notify("persistent_notification")))
+ck("notify: nothing that is not a service name", raises_value(lambda: G.clean_notify("notify.a b"))
+   and raises_value(lambda: G.clean_notify("light.turn_on")) and raises_value(lambda: G.clean_notify("notify.x/../y")))
+sw, _ = make()
+plain = sw.signed_part()
+sw.back_on = "same"
+sw.link_made = {"at": 1.0, "by": "panel"}
+ck("the back-on choice and when the link was made are not signed (shown only)", sw.signed_part() == plain)
+sw.switch = True
+ck("a switch is signed (anyone who sees it can flip it)", sw.signed_part() != plain)
+with_sw = sw.signed_part()
+sw.switch_notify = "notify.mobile_app_anna"
+ck("...and where it sends the new link", sw.signed_part() != with_sw)
+again, _, _ = G.again_from(sw, "Again", 9.0)
+ck("share again keeps the back-on choice, never the switch", again.back_on == "same" and not again.switch
+   and again.switch_notify is None)
+rt = G.Share.from_dict(sw.to_dict())
+ck("the new settings survive the disk", rt.switch and rt.switch_notify == "notify.mobile_app_anna"
+   and rt.back_on == "same" and rt.link_made == {"at": 1.0, "by": "panel"})
+old_disk = sw.to_dict()
+for _f in ("back_on", "switch", "switch_notify", "link_made"):
+    old_disk.pop(_f)
+od = G.Share.from_dict(old_disk)
+ck("a share written before the switch loads with a new link as its choice and no switch",
+   od.back_on == "new" and not od.switch and od.switch_notify is None and od.link_made == {})
+ck("a stream on the old link ends with a plain sentence", "new link" in G.Refused("new_link").say)
+
 ok = sum(1 for _, r in results if r)
 print("\n  %d of %d" % (ok, len(results)))
 sys.exit(0 if ok == len(results) else 1)

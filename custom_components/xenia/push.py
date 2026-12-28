@@ -430,6 +430,12 @@ def may_resume(share: G.Share, rec: Optional[dict], auth: Any, person: Optional[
     return True
 
 
+def link_tag(share: G.Share) -> str:
+    """Which link a subscription was made on: a tag of the share's secret hash under a
+    name of its own (the hash itself keys a home's connection, so it is never written here)."""
+    return hashlib.sha256(b"xenia/push/link/1\x00" + share.secret_sha256.encode()).hexdigest()[:16]
+
+
 def why_drop(share: Optional[G.Share], rec: dict, t: Optional[float] = None) -> Optional[str]:
     """None while this subscription may stay, else why it is deleted. Holding (a
     paused share, outside hours, not open yet, opens used up) is not a reason."""
@@ -438,6 +444,8 @@ def why_drop(share: Optional[G.Share], rec: dict, t: Optional[float] = None) -> 
     st = share.status(t, opening=False)
     if st in ("revoked", "expired"):
         return st
+    if rec.get("link") and not hmac.compare_digest(str(rec["link"]), link_tag(share)):
+        return "new_link"           # made on the old link: a new link ends it, sign-in or not
     if share.public:
         return "public"
     if share.auth:
@@ -490,7 +498,8 @@ class Book:
         pid = person.id if person else None
         rec = self.find(share.id, sub["endpoint"])
         if rec is not None:
-            rec.update(p256dh=sub["p256dh"], auth=sub["auth"], person=pid, session=session, created=t, fails=0)
+            rec.update(p256dh=sub["p256dh"], auth=sub["auth"], person=pid, session=session, created=t, fails=0,
+                       link=link_tag(share))
             return rec, False
         if len(self.of_share(share.id)) >= PER_SHARE or len(self.subs) >= PER_HOME:
             raise refused("push_full", 409)
@@ -502,7 +511,7 @@ class Book:
                 self.subs.pop(old["id"], None)
         rec = {"id": secrets.token_hex(8), "share": share.id, "person": pid, "session": session,
                "endpoint": sub["endpoint"], "p256dh": sub["p256dh"], "auth": sub["auth"],
-               "created": t, "last_ok": None, "fails": 0}
+               "created": t, "last_ok": None, "fails": 0, "link": link_tag(share)}
         if src and not pid:
             rec["src"] = src
         self.subs[rec["id"]] = rec
@@ -632,6 +641,12 @@ class Push:
         self.store = Store(self.hass, 1, STORE_KEY, private=True)
         d = await self.store.async_load() or {}
         self.book = Book.from_dict(d)
+        # A subscription from before 1.0.2 has no link tag: it was made on the link the
+        # share has now, so it gets that one (a new link made later ends it).
+        for rec in self.book.subs.values():
+            share = self.st.shares.get(rec.get("share")) if self.st is not None else None
+            if not rec.get("link") and share is not None:
+                rec["link"] = link_tag(share)
         self.site = d.get("site")
         try:
             self.key = private_from(unb64u(d["vapid"]))

@@ -253,6 +253,7 @@ def unproven() -> None:
         rt.hass.bus, rt.hass.config = _Bus(), types.SimpleNamespace(location_name="Here")
         rt.link, rt.session, rt.pass_token, rt.conn = {"title": title}, None, None, None
         rt.status, rt.say, rt.info, rt._entity_listeners = "connecting", "", {}, {}
+        rt._wake = asyncio.Event()      # 1.0.2: "Try again" wakes a waiting link
         return rt
 
     async def answer(hass, method, url, headers, data=None, timeout=15, params=None):
@@ -282,6 +283,51 @@ def unproven() -> None:
         ck("a refusal to the proof without the connection's MAC is unproven, in this home's words",
            isinstance(got, L.Unproven) and "attacker" not in got.say, got and (type(got), got.say))
 
+        # 1.0.2: "not valid here" signed by the owner's key for this nonce and challenge
+        # (a new link was made, or the share is gone) is final; anything else stays unproven.
+        owner_key = Ed25519PrivateKey.generate()
+        owner_hex = owner_key.public_key().public_bytes_raw().hex()
+        other_key = Ed25519PrivateKey.generate()
+        pre = {"nonce": "n" * 16, "challenge": "c" * 16, "home_key": owner_hex}
+
+        def not_here(by, nonce, chal, home="ab" * 32, code="unknown"):
+            async def ans(hass, method, url, headers, data=None, timeout=15, params=None):
+                return 404, {}, json.dumps({"ok": False, "code": code, "say": evil,
+                                            "not_here": G.not_here_proof(by, "s-1", nonce, chal, home)}).encode()
+            return ans
+
+        def prove_with(ans):
+            L._send = ans
+            try:
+                asyncio.run(L.prove(rt.hass, "https://x", "s-1", "secret", dict(pre)))
+                return None
+            except L.LinkError as err:
+                return err
+
+        got = prove_with(not_here(owner_key, pre["nonce"], pre["challenge"]))
+        ck("not valid here, signed by the owner for this try: believed ('unknown'), in this home's words",
+           got is not None and not isinstance(got, L.Unproven) and got.code == "unknown" and "attacker" not in got.say,
+           got and (type(got), got.code, got.say))
+        rt2 = runtime()
+
+        async def gone():
+            raise got
+        rt2._session = gone
+        ended = asyncio.run(run_a_while(rt2))
+        ck("... and a running link on it stops for good as 'invalid', without trying again",
+           ended and rt2.status == "invalid" and rt2.ended and rt2.say == L.STATUS_SAYS["invalid"], (ended, rt2.status))
+        for why, ans in (("another key", not_here(other_key, pre["nonce"], pre["challenge"])),
+                         ("another nonce (a replay)", not_here(owner_key, "m" * 16, pre["challenge"])),
+                         ("another challenge (a replay)", not_here(owner_key, pre["nonce"], "d" * 16)),
+                         ("for another home", not_here(owner_key, pre["nonce"], pre["challenge"], home="ef" * 32)),
+                         ("with another code", not_here(owner_key, pre["nonce"], pre["challenge"], code="revoked"))):
+            got = prove_with(ans)
+            ck(f"not valid here {why}: unproven, the link keeps trying", isinstance(got, L.Unproven), got and type(got))
+        hp = G.hello_proof(owner_key, "s-1", pre["nonce"], pre["challenge"], "ab" * 32)
+        ck("a hello proof cannot stand in for 'not valid here'",
+           not G.check_not_here_proof(owner_hex, "s-1", pre["nonce"], pre["challenge"], "ab" * 32, hp))
+        L._send = answer
+
         rt = runtime(title="[Click](https://attacker.example) ![i](https://a.example/p.png)")
 
         async def proven_end():
@@ -289,7 +335,10 @@ def unproven() -> None:
         rt._session = proven_end
         ended = asyncio.run(run_a_while(rt))
         why, name = issues[-1]["why"], issues[-1]["name"] if issues else ("", "")
-        ck("a proven 'revoked' still ends the link", ended and rt.status == "revoked" and rt.ended)
+        # 1.0.2: a share that was turned off may be turned on again, so the link waits and
+        # tries again later (less and less often) instead of stopping for good.
+        ck("a proven 'revoked' still ends the link (it waits to try again later, 1.0.2)",
+           not ended and rt.status == "revoked" and rt.ended, (ended, rt.status))
         ck("... with this home's own sentence in the repair, not the other home's",
            "attacker" not in why and rt.say == L.STATUS_SAYS["revoked"], why)
         ck("... and the link's name is inert Markdown there", "](" not in name and "\\[" in name, name)
