@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.3 — the Home Assistant review
+
+Changes asked for in the review of Xenia for the HACS Marketplace. Nothing to do on your side.
+
+- **Talking back through Reolink's own connection is removed.** Xenia used the connection the Reolink integration had logged in with, to talk to Reolink cameras, also behind a Reolink NVR. An integration should not reach into another one, so that way is gone. Talking back now works wherever Home Assistant's own two-way audio works for that camera, Reolink included. Where it doesn't, the page shows no **Talk** button and says "Talking back isn't available for this camera." Watching, the doorbell and the visitor sensors work as before. **Reolink cameras behind a Reolink NVR can no longer talk back:** Home Assistant may list two-way audio for them, but its own talk cannot reach a camera behind an NVR, so Xenia offers no Talk there rather than a button that does nothing. A Reolink camera connected on its own talks wherever Home Assistant's two-way audio works.
+- **"Show HACS cards" is gone.** The owner's *Let other homes use HACS cards from this view* and the receiving home's *Show HACS cards from this home* are removed. A dashboard view received from another home always uses Home Assistant's own cards, showing the same devices. Some HACS cards run code written in their settings, so they no longer travel between homes at all. Shares and connections that had the option on keep working, as if it were off.
+- **The sign-in code is a password field.** In Settings → Devices & services → Xenia → Configure → Connect to a share, the code is now hidden as you type it.
+- **Home Assistant stays responsive.** Work that could hold up Home Assistant now runs in the background: checking a spoken message's sound file, loading the audio library at start, making or reading the notification key, and encrypting each notification for each phone.
+- **The code is hidden in the panel too:** the *Code* box under Received → Connect a share now hides what you type.
+- **No stray "null" on received shares.** A connected share in Received showed the word "null" next to *Disconnect*. Fixed.
+- **Clearer camera wording.** When you choose *Watch and talk*, the panel now says talking works where the camera has Home Assistant's two-way audio.
+
 ## 1.0.2 — from the first users
 
 ### Every way to share, switch and renew a link

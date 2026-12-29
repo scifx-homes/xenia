@@ -539,7 +539,7 @@ class Announcer:
         self.clips = Clips()
         self.dir: Optional[str] = None
         self.unsubs: list = []
-        self.av = have_av()
+        self.av = False                   # PyAV is there: set by async_setup (the import runs in the executor)
 
     # ------------------------------------------------------------ life
     def start(self) -> None:
@@ -733,12 +733,14 @@ def get(hass: Any) -> Optional[Announcer]:
     return hass.data.get(DOMAIN, {}).get(DATA)
 
 
-def async_setup(hass: Any, entry: Any) -> None:
+async def async_setup(hass: Any, entry: Any) -> None:
     """From the hub's setup (announce-seam in __init__.py). Never raises."""
     from .const import DOMAIN
     d = hass.data[DOMAIN]
     an = Announcer(hass, d["store"])
     try:
+        # Importing PyAV reads many files: never on the event loop.
+        an.av = await hass.async_add_executor_job(have_av)
         an.start()
     except Exception:  # noqa: BLE001 - speaking must never stop sharing from starting
         _LOGGER.exception("Xenia could not start speaking to the house; it is off")
@@ -987,7 +989,8 @@ def views() -> tuple:
             hass = request.app["hass"]
             an = get(hass)
             c = an.clips.get(name, _now()) if an is not None else None
-            if c is None or not os.path.isfile(c.path):
+            # A look at the disk: in the executor, never on the event loop.
+            if c is None or not await hass.async_add_executor_job(os.path.isfile, c.path):
                 return web.Response(status=404, headers=NO_STORE)
             return web.FileResponse(c.path, headers={**NO_STORE, "Content-Type": MIME.get(c.ext, "audio/mpeg")})
 

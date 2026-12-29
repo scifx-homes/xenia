@@ -88,31 +88,15 @@ def view_cards(view: dict) -> tuple[list[dict], list[str]]:
     return out, skipped
 
 
-def _has_custom(node: Any, depth: int = 0) -> bool:
-    """A HACS (`custom:`) card, row or feature anywhere in this part of a view."""
-    if depth > 20:
-        return False
-    if isinstance(node, dict):
-        t = node.get("type")
-        if isinstance(t, str) and t.startswith("custom:"):
-            return True
-        return any(_has_custom(v, depth + 1) for v in node.values())
-    if isinstance(node, list):
-        return any(_has_custom(v, depth + 1) for v in node)
-    return False
-
-
 def views(config: dict) -> list[dict]:
-    """Every view in a dashboard config: [{"path", "title", "cards", "skipped", "custom"}].
-    `custom`: the view has HACS cards (the panel then offers to pass them on)."""
+    """Every view in a dashboard config: [{"path", "title", "cards", "skipped"}]."""
     res = []
     for i, v in enumerate(config.get("views", []) or []):
         if not isinstance(v, dict):
             continue
         cards, skipped = view_cards(v)
         res.append({"path": v.get("path") or str(i), "title": v.get("title") or "View %d" % (i + 1),
-                    "cards": cards, "skipped": skipped,
-                    "custom": _has_custom([v.get("cards"), v.get("sections"), v.get("badges")])})
+                    "cards": cards, "skipped": skipped})
     return res
 
 

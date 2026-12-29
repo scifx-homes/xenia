@@ -53,6 +53,8 @@ class XeniaOptions(OptionsFlow):
                                     selector.EntitySelector(selector.EntitySelectorConfig(domain="script"))}))
 
     async def async_step_connect(self, user_input: dict | None = None) -> ConfigFlowResult:
+        from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+
         from .alerts import md
         from .connect import ConnectError, async_connect
 
@@ -70,5 +72,7 @@ class XeniaOptions(OptionsFlow):
                                         description_placeholders={"title": md(rt.title)})
         return self.async_show_form(
             step_id="connect", errors=errors, description_placeholders={"why": why},
+            # The sign-in code is a secret: a password field, never shown as plain text.
             data_schema=vol.Schema({vol.Required(CONF_LINK): str, vol.Optional("name"): str,
-                                    vol.Optional("code"): str}))
+                                    vol.Optional("code"): TextSelector(
+                                        TextSelectorConfig(type=TextSelectorType.PASSWORD))}))

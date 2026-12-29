@@ -10,8 +10,8 @@
  * to the share and moved onto this home's copies) or, when they shared without a
  * dashboard, one card per shared thing. Home Assistant draws every card itself.
  *
- * A card from HACS that this home does not have is shown simply instead (its
- * devices in a list), rather than as an error.
+ * Only Home Assistant's own cards arrive here: the other home's HACS cards are
+ * turned into built-in cards showing the same devices, on both sides.
  *
  * Also defines the card `custom:xenia-share-info`, used above each share. It reads
  * xenia/received itself, so its status stays current while the page is open.
@@ -25,7 +25,6 @@ const STATUS = {
 };
 const EVERY = { 5: "every 5 s", 30: "every 30 s", 60: "every minute", 300: "every 5 minutes" };
 const HOURS = { 1: "the last hour", 24: "the last 24 hours", 168: "the last 7 days", 720: "the last 30 days" };
-const WAIT_FOR_CARDS_MS = 2500;
 
 const titleOf = (l) => l.title || l.label || l.home || "Shared home";
 const pathOf = (l, i) => "share-" + String(l.link_id || i).replace(/[^a-zA-Z0-9_-]/g, "").toLowerCase();
@@ -67,7 +66,6 @@ function facts(l) {
     : `${new Date(h.from * 1000).toLocaleDateString()} to ${new Date(h.to * 1000).toLocaleDateString()}`]);
   if (l.every) out.push(["Updates", EVERY[l.every] || `every ${l.every} s`]);
   if (l.public) out.push(["Link", "Public: anyone with it can see"]);
-  if (l.custom_cards) out.push(["HACS cards", "Shown (turned on for this home)"]);
   if (l.signed_in_as) out.push(["Signed in as", l.signed_in_as]);
   const u = ago(l.updated);
   if (u) out.push(["Last news", u]);
@@ -165,51 +163,10 @@ class XeniaShareInfo extends HTMLElement {
   getGridOptions() { return { columns: "full" }; }
 }
 
-/* ------------------------------------------------- cards this home lacks */
-const ENTITY_RE = /^[a-z_][a-z0-9_]*\.[a-z0-9_]+$/;
-function devicesIn(node, out = []) {
-  if (typeof node === "string") { if (ENTITY_RE.test(node) && !out.includes(node)) out.push(node); }
-  else if (Array.isArray(node)) node.forEach((x) => devicesIn(x, out));
-  else if (node && typeof node === "object") Object.entries(node).forEach(([k, v]) => { if (k !== "type") devicesIn(v, out); });
-  return out;
-}
-
-function customTypes(node, out = new Set()) {
-  if (Array.isArray(node)) node.forEach((x) => customTypes(x, out));
-  else if (node && typeof node === "object") {
-    if (typeof node.type === "string" && node.type.startsWith("custom:")) out.add(node.type.slice(7));
-    Object.values(node).forEach((v) => customTypes(v, out));
-  }
-  return out;
-}
-
-async function missingOf(names, defined) {
-  const out = new Set();
-  await Promise.all([...names].map((n) => (defined(n) ? null : Promise.race([
-    customElements.whenDefined(n).then(() => null),
-    new Promise((r) => setTimeout(() => r(n), WAIT_FOR_CARDS_MS)),
-  ]).then((x) => { if (x) out.add(x); }))));
-  return out;
-}
-
-/** Cards whose custom type this home lacks -> a plain list of their devices. */
-function simplify(cards, missing) {
-  return (cards || []).flatMap((c) => {
-    if (!c || typeof c !== "object") return [];
-    const t = typeof c.type === "string" && c.type.startsWith("custom:") ? c.type.slice(7) : null;
-    if (t && missing.has(t)) {
-      const ents = devicesIn(c);
-      if (!ents.length) return [];
-      return [{ type: "entities", title: `Shown simply (this home has no “${t.replace(/[^a-z0-9_-]/gi, "")}” card)`, entities: ents }];
-    }
-    return Array.isArray(c.cards) ? [{ ...c, cards: simplify(c.cards, missing) }] : [c];
-  });
-}
-
 /* ------------------------------------------------------------- the pages */
 const slim = (l) => { const { view, cards, entity_ids, ...rest } = l; return { ...rest, shared: l.shared || (entity_ids || []).length }; };
 
-function sharePage(l, i, missing) {
+function sharePage(l, i) {
   const info = { type: "custom:xenia-share-info", link_id: l.link_id, link: slim(l) };
   const page = { title: titleOf(l), path: pathOf(l, i) };
   const v = l.view;
@@ -217,10 +174,10 @@ function sharePage(l, i, missing) {
     page.type = "sections";
     if (v.max_columns) page.max_columns = v.max_columns;
     page.sections = [{ type: "grid", column_span: v.max_columns || 4, cards: [info] },
-      ...v.sections.map((s) => ({ ...s, cards: simplify(s.cards, missing) }))];
+      ...v.sections.map((s) => ({ ...s, cards: s.cards || [] }))];
   } else {
     const cards = v && Array.isArray(v.cards) && v.cards.length ? v.cards : (l.cards || []);
-    page.cards = [info, ...simplify(cards, missing)];
+    page.cards = [info, ...cards];
     if (v && v.type && v.type !== "sections") page.type = v.type;
   }
   if (v && Array.isArray(v.badges) && v.badges.length) page.badges = v.badges;
@@ -239,7 +196,7 @@ function note(text) {
     cards: [{ type: "heading", heading: text, heading_style: "subtitle" }] }] };
 }
 
-async function generate(hass, defined = (n) => !!customElements.get(n)) {
+async function generate(hass) {
   let links;
   try {
     links = (await hass.callWS({ type: "xenia/received" })).links || [];
@@ -247,8 +204,7 @@ async function generate(hass, defined = (n) => !!customElements.get(n)) {
     return note("Xenia is not running on this home.");
   }
   if (!links.length) return note("Nothing is shared with this home yet. Connect a share in Xenia.");
-  const missing = await missingOf(customTypes(links.map((l) => l.view)), defined);
-  const pages = links.map((l, i) => sharePage(l, i, missing));
+  const pages = links.map((l, i) => sharePage(l, i));
   return { title: "Shared with me", views: links.length > 1 ? [overview(links), ...pages] : pages };
 }
 
@@ -266,4 +222,4 @@ const defineXenia = () => {
   if (!reg.get("ll-strategy-dashboard-xenia-received")) reg.define("ll-strategy-dashboard-xenia-received", XeniaReceivedStrategy);
 };
 window.customElements.whenDefined("home-assistant").then(defineXenia);
-window.__xeniaStrategy = { generate, facts, simplify };   // for tests
+window.__xeniaStrategy = { generate, facts };   // for tests

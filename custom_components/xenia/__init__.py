@@ -212,7 +212,7 @@ async def _setup_hub(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await _push_setup(hass, entry)
     # announce-seam: spoken messages through a share (announce.py registers its own routes once)
     from .announce import async_setup as _announce_setup
-    _announce_setup(hass, entry)
+    await _announce_setup(hass, entry)
 
     await panel_custom.async_register_panel(
         hass, frontend_url_path=PANEL_URL, webcomponent_name="xenia-panel",

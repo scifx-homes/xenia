@@ -106,8 +106,8 @@ ck("max_columns kept", o2.get("max_columns") == 3)
 print("\n3. Nothing shared on the view")
 ck("returns None", V.scope_view({"cards": [{"type": "tile", "entity": "light.x"}]}, owner) is None)
 ck("not a dict -> None", V.scope_view(["x"], owner) is None)
-ck("too big -> None", V.scope_view({"cards": [{"type": "tile", "entity": "light.lamp", "name": "x" * 20000}] * 30},
-                                   owner, custom=True) is None)
+ck("too big -> None", V.scope_view({"cards": [{"type": "tile", "entity": "light.lamp",
+                                              "state_content": ["x" * 40] * 200}] * 30}, owner) is None)
 
 print("\n4. Receiving side: onto local copies, and cut again")
 local = {"light.lamp": "light.mom_lamp", "lock.front": "lock.mom_front", "sensor.temp": "sensor.mom_temp"}
@@ -159,27 +159,25 @@ ob = V.scope_view({"cards": [{"type": "custom:button-card", "entity": "light.lam
                               "name": "[[[ x ]]]"}]}, recv.get)
 ck("the receiver applies the same rule to what it is sent", ob == {"cards": [{"type": "tile", "entity": "light.b_lamp"}]}, ob)
 
-print("\n4c. HACS cards, when both homes said yes")
+print("\n4c. HACS cards never travel (the 1.0.2 option is gone)")
 HV = {"type": "custom:layout-card", "cards": [
     {"type": "custom:button-card", "entity": "light.lamp", "name": "[[[ return states['light.lamp'].state ]]]",
      "tap_action": {"action": "call-service", "service": "lock.unlock"}},
     {"type": "custom:button-card", "entity": "light.lamp", "label": "[[[ return states.lock.back.state ]]]"},
     {"type": "custom:mini-graph-card", "entities": ["sensor.temp"], "icon_image": "https://x.example/y.png"},
     {"type": "markdown", "content": "hi"}]}
-oc = V.scope_view(HV, owner, custom=True)
+try:
+    V.scope_view(HV, owner, custom=True)
+    ck("scope_view has no way left to keep HACS cards", False)
+except TypeError:
+    ck("scope_view has no way left to keep HACS cards", True)
+oc = V.scope_view(HV, owner)
 tc = json.dumps(oc)
-ck("custom view type and card types kept", oc and oc.get("type") == "custom:layout-card"
-   and [c["type"] for c in oc["cards"]] == ["custom:button-card", "custom:mini-graph-card"], tc)
-ck("template text kept when it names only shared devices", "[[[ return states['light.lamp'].state ]]]" in tc)
-ck("a template naming an unshared device removes its card", "lock.back" not in tc)
-ck("taps, links and content cards still go", "tap_action" not in tc and "x.example" not in tc and "markdown" not in tc)
-rc = V.scope_view(oc, {"light.lamp": "light.b_lamp", "sensor.temp": "sensor.b_temp"}.get, custom=True)
-ck("the receiver renames devices inside templates too", "states['light.b_lamp']" in json.dumps(rc)
-   and "light.lamp'" not in json.dumps(rc), json.dumps(rc))
-ck("without the yes, the same view arrives as built-in cards", "custom:" not in json.dumps(V.scope_view(HV, owner)))
-ck("hass.states and entity.state are not taken for devices",
-   V.scope_view({"cards": [{"type": "custom:x", "entity": "light.lamp", "n": "[[[ hass.states; entity.state ]]]"}]},
-                owner, custom=True) is not None)
+ck("a view of HACS cards arrives as built-in cards on the same devices",
+   oc and "type" not in oc and [c["type"] for c in oc["cards"]] == ["tile", "tile", "tile"], tc)
+ck("no template, tap, link or content card survives",
+   "[[[" not in tc and "tap_action" not in tc and "x.example" not in tc and "markdown" not in tc, tc)
+ck("view.py has no template renaming left", not hasattr(V, "_in_text") and not hasattr(V, "IN_TEXT"))
 
 print("\n4d. A hostile sending home: nesting, size")
 nest = 1
@@ -228,8 +226,8 @@ ck("the receiver applies the same cut", "card_mod" not in json.dumps(V.scope_vie
    and "555-0100" not in json.dumps(V.scope_view(STY, recv2.get)))
 oc2 = V.scope_view({"cards": [{"type": "custom:x", "entity": "light.lamp",
                                "card_mod": {"style": "a{background:url(//e.example/p)}"},
-                               "img": "url(//e.example/p)"}]}, owner, custom=True)
-ck("HACS mode drops card_mod and url( too", "card_mod" not in json.dumps(oc2) and "e.example" not in json.dumps(oc2),
+                               "img": "url(//e.example/p)"}]}, owner)
+ck("a HACS card's card_mod and url( go with it", "card_mod" not in json.dumps(oc2) and "e.example" not in json.dumps(oc2),
    json.dumps(oc2))
 
 print("\n4f. One bad link cannot take Shared with me down")

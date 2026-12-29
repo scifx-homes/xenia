@@ -1227,7 +1227,7 @@ async def many_checks(s, a: HA, b: HA):
     json.dump({"links": links}, open(tmp, "w", encoding="utf-8"))
     import subprocess
     out = subprocess.run(["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_strategy.mjs"),
-                          tmp, "xenia-test-gauge"], capture_output=True, text=True, encoding="utf-8", timeout=60)
+                          tmp], capture_output=True, text=True, encoding="utf-8", timeout=60)
     got = json.loads(out.stdout) if out.returncode == 0 else {"views": []}
     ck("Shared with me runs", out.returncode == 0, out.stderr[-300:])
     views = got["views"]
@@ -1387,7 +1387,7 @@ async def hardening_checks(s, a: HA, b: HA):
 
 
 async def hacs_checks(s, a: HA, b: HA):
-    print("\n30. HACS cards, only when both homes say yes")
+    print("\n30. HACS cards never travel (the 1.0.2 option is gone)")
     view = {"title": "Garden", "path": "garden", "cards": [
         {"type": "custom:xenia-test-gauge", "entity": "sensor.living_temperature", "name": "Garden temp"},
         {"type": "custom:mushroom-light-card", "entity": "light.living_lamp",
@@ -1404,59 +1404,52 @@ async def hacs_checks(s, a: HA, b: HA):
     ents = [{"entity_id": "sensor.living_temperature", "access": "view"},
             {"entity_id": "binary_sensor.front_door", "access": "view"},
             {"entity_id": "light.living_lamp", "access": "control"}]
-    offered = await a.call("xenia/create", label="Offered", no_end=True, allow_custom=True, entities=ents,
-                           source={"dashboard": "hacs-test", "view": "garden"})
+    try:
+        await a.call("xenia/create", label="Offered", no_end=True, allow_custom=True, entities=ents,
+                     source={"dashboard": "hacs-test", "view": "garden"})
+        ck("the old HACS cards option is no longer taken", False)
+    except RuntimeError:
+        ck("the old HACS cards option is no longer taken", True)
     plain = await a.call("xenia/create", label="Plain", no_end=True, entities=ents,
                          source={"dashboard": "hacs-test", "view": "garden"})
-    ck("the owner's choice is kept", offered["allow_custom"] is True and plain["allow_custom"] is False)
-    ok1, r1 = await connect(b, offered["link"], name="Offered at A")
-    ok2, r2 = await connect(b, plain["link"], name="Plain at A")
-    ck("B connects to both", ok1 and ok2)
+    ck("a share row has no HACS cards option", "allow_custom" not in plain)
+    try:
+        await a.call("xenia/update", share_id=plain["id"], allow_custom=True)
+        ck("nor can an edit turn it on", False)
+    except RuntimeError:
+        ck("nor can an edit turn it on", True)
+    ok1, r1 = await connect(b, plain["link"], name="Plain at A")
+    ck("B connects", ok1, str(r1))
+    try:
+        await b.call("xenia/link_option", link_id=r1["link_id"], allow_custom=True)
+        ck("the receiving side's option is gone too", False)
+    except RuntimeError:
+        ck("the receiving side's option is gone too", True)
 
     async def rec(lid):
         return next(x for x in (await b.call("xenia/received"))["links"] if x["link_id"] == lid)
-    await until(lambda: _n(lambda: _ents(b, "Offered at A"), 3), 15)
-    o = await rec(r1["link_id"])
-    ck("offered, but B has not said yes: built-in cards only", o["custom_offered"] and not o["custom_cards"]
-       and "custom:" not in json.dumps(o["view"]), json.dumps(o["view"])[:300])
-    await b.call("xenia/link_option", link_id=r1["link_id"], allow_custom=True)
-    await b.call("xenia/link_option", link_id=r2["link_id"], allow_custom=True)
+    await until(lambda: _n(lambda: _ents(b, "Plain at A"), 3), 15)
     o = await rec(r1["link_id"])
     ov = json.dumps(o["view"])
     lamp_b = next(x["entity_id"] for x in await b.states()
-                  if x["attributes"].get("shared_from") == "Offered at A"
+                  if x["attributes"].get("shared_from") == "Plain at A"
                   and x["attributes"].get("shared_entity") == "light.living_lamp")
-    ck("both said yes: HACS cards arrive", o["custom_cards"] and "custom:xenia-test-gauge" in ov
-       and "custom:mushroom-light-card" in ov, ov[:400])
-    ck("templates are moved onto B's own devices", f"states['{lamp_b}']" in ov
-       and "states['light.living_lamp']" not in ov, ov[:400])
-    ck("a template naming an unshared lock removes its card", "lock.front_door_lock" not in ov
-       and "custom:button-card" not in ov)
-    p2 = await rec(r2["link_id"])
-    ck("B's yes alone is not enough: the plain share stays built-in", not p2["custom_offered"]
-       and "custom:" not in json.dumps(p2["view"]))
+    ck("no HACS card or template arrives", "custom:" not in ov and "[[[" not in ov, ov[:300])
+    ck("the received row has no HACS fields", not any(k in o for k in ("custom_offered", "custom_cards")))
+    ck("the same devices arrive in Home Assistant's own cards", f'"{lamp_b}"' in ov, ov[:300])
     tmp = os.path.join(DEV, "received_hacs.json")
     json.dump({"links": [o]}, open(tmp, "w", encoding="utf-8"))
     import subprocess
     out = subprocess.run(["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_strategy.mjs"),
-                          tmp, "xenia-test-gauge"], capture_output=True, text=True, encoding="utf-8", timeout=60)
+                          tmp], capture_output=True, text=True, encoding="utf-8", timeout=60)
     got = json.loads(out.stdout) if out.returncode == 0 else {"views": [], "facts": [[]]}
-    cards = got["views"][0]["cards"] if got["views"] else []
-    types = [c["type"] for c in cards]
-    ck("Shared with me shows the HACS card B has", "custom:xenia-test-gauge" in types, str(types))
-    ck("and shows simply the one B lacks", "custom:mushroom-light-card" not in types and any(
-        c["type"] == "entities" and "mushroom" in (c["title"] or "") for c in cards), str(cards))
-    ck("its info says HACS cards are on", ["HACS cards", "Shown (turned on for this home)"] in got["facts"][0])
-    await a.call("xenia/update", share_id=offered["id"], allow_custom=False)
-
-    async def back_to_builtin():
-        x = await rec(r1["link_id"])
-        return not x["custom_offered"] and "custom:" not in json.dumps(x["view"])
-    ck("the owner takes it back: B returns to built-in cards by itself", await until(back_to_builtin, 10))
-    for lid in (r1["link_id"], r2["link_id"]):
-        await b.call("xenia/disconnect", link_id=lid)
-    for sh in (offered, plain):
-        await a.call("xenia/revoke", share_id=sh["id"])
+    types = [c["type"] for c in (got["views"][0]["cards"] if got["views"] else [])]
+    ck("Shared with me shows built-in cards only",
+       out.returncode == 0 and not any(t.startswith("custom:") and t != "custom:xenia-share-info" for t in types),
+       str(types))
+    ck("its info says nothing of HACS cards", not any(f and f[0] == "HACS cards" for f in got["facts"][0]))
+    await b.call("xenia/disconnect", link_id=r1["link_id"])
+    await a.call("xenia/revoke", share_id=plain["id"])
 
 
 async def scifx_checks(s, a: HA, b: HA):

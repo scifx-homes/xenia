@@ -10,6 +10,7 @@ what = "The repository itself: licence and notice, security policy, contributing
 paths = [".github/**", ".gitignore", ".gitattributes", "LICENSE", "NOTICE", "SECURITY.md", "README.md", "CHANGELOG.md",
          "CONTRIBUTING.md", "CODE_OF_CONDUCT.md",
          "hacs.json", "docs/GUIDE.md", "docs/PROTECTION.md", "docs/images/**", "components.toml", "tools/check_components.py",
+         "tools/check_hacs_review.py",
          "docs/EVENTS.md", "docs/SHARE-OPTIONS.md", "blueprints/**"]
 
 [component.base]
@@ -52,10 +53,9 @@ paths = ["custom_components/xenia/store.py", "custom_components/xenia/ws.py",
 # docs/PROTECTION.md, claimed by repo.
 [component.intercom]
 status = "shipped"
-what = "Live video, talking back and the doorbell through a share: signalling and permission; talk to Reolink cameras (also behind an NVR) over the Reolink integration's own connection; a repair when a shared Reolink camera's Record audio is off."
+what = "Live video, talking back (Home Assistant's own two-way audio, over WebRTC) and the doorbell through a share: signalling and permission; a repair when a shared Reolink camera's Record audio is off."
 paths = ["custom_components/xenia/intercom.py", "custom_components/xenia/www/intercom.js",
-         "custom_components/xenia/reolink_talk.py", "custom_components/xenia/www/intercom-mic.js",
-         "tools/check_intercom.py", "tools/reolink_checks.py", "tools/e2e_intercom.py", "tools/e2e_intercom_page.py",
+         "tools/check_intercom.py", "tools/e2e_intercom.py", "tools/e2e_intercom_page.py",
          "custom_components/xenia/record_audio.py", "tools/check_record_audio.py", "tools/e2e_record_audio.py"]
 
 [component.push]

@@ -50,7 +50,7 @@ def run_node():
 
 
 # ---------------------------------------------------------------- 2. read it
-SCRIPTS = ("panel.js", "push_panel.js", "share.js", "push.js", "strategy.js", "intercom.js", "intercom-mic.js",
+SCRIPTS = ("panel.js", "push_panel.js", "share.js", "push.js", "strategy.js", "intercom.js",
            "announce.js", "sw.js")
 
 

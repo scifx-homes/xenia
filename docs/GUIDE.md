@@ -90,20 +90,20 @@ person, or their hours end, and when the phone stops answering for 45 seconds.
 reaches the camera through the relay your Home Assistant names for WebRTC (Home Assistant Link
 includes one).
 
-For talking there are two ways, and Xenia picks one for you:
+**Talking back** uses Home Assistant's own two-way audio, over WebRTC, for every camera,
+Reolink included. Turn on the camera two-way audio preview in Home Assistant's Labs
+(Settings > System > Labs); the camera integration has to offer it for that camera. Where
+Home Assistant can't talk through a camera, the page shows no **Talk** button and says
+"Talking back isn't available for this camera." Watching still works.
 
-- **Reolink doorbells and cameras, also behind a Reolink NVR, talk through Reolink's own
-  connection.** Xenia uses the connection Home Assistant's Reolink integration already has open
-  (the one it logged in with), the same way the Reolink app talks. Nothing else to set up, and no
-  password is entered or stored again. The phone sends its microphone to your Home Assistant, which
-  passes it on to the camera; expect about half a second from the phone to the speaker. One person
-  at a time can talk through a camera; someone else trying meanwhile sees "Someone else is talking
-  through this camera right now."
-- **Other cameras** talk over WebRTC: turn on the camera two-way audio preview in Home Assistant's
-  Labs (Settings > System > Labs), and the camera integration has to offer it.
+Until 1.0.2, Reolink cameras talked another way, through the Reolink integration's own
+connection. That way is gone in 1.0.3: Xenia no longer reaches into another integration. A
+Reolink camera behind a Reolink NVR shows no **Talk** button: Home Assistant can't talk to a
+camera behind an NVR, even when it lists two-way audio for it. Watching, the doorbell and the
+visitor sensors still work. A Reolink camera connected on its own talks wherever Home
+Assistant's two-way audio works.
 
-Talking stops when they tap Stop talking, when the live view ends for any of the reasons above,
-and after 45 seconds without any sound from the phone.
+Talking stops when they tap Stop talking, and when the live view ends for any of the reasons above.
 
 The activity of the share shows each live view: who, which camera, how long, why it ended, and
 whether they talked. No video or sound is recorded.
@@ -280,9 +280,9 @@ Open a link on a phone with Wi-Fi off. The share card then shows **last opened f
 
 **Sidebar → Xenia → Received → paste the link** (and the code, if the share asks for one). Or **Settings → Devices & services → Xenia → Configure → Connect to a share**.
 
-**Received** shows each connected share live, drawn with this Home Assistant's own cards. **Add a dashboard for it** puts **Shared with me** in the sidebar: one page per connected share, laid out the way the other home laid out its dashboard view, on this home's own devices. Any card works, including cards from the Marketplace (formerly HACS), as long as this home has them installed too.
+**Received** shows each connected share live, drawn with this Home Assistant's own cards. **Add a dashboard for it** puts **Shared with me** in the sidebar: one page per connected share, laid out the way the other home laid out its dashboard view, on this home's own devices. The cards are Home Assistant's own: a card from the Marketplace (formerly HACS) on the other home's view arrives as a built-in card showing the same devices. Some of those cards run code written in their settings, so they never travel between homes.
 
-"Shared with me" has a first tab, **All shares**, with a card per share: who shared it, whether it is connected, what you can control, until when, how much history, and when news last came. Then one tab per share, headed by the same card. A custom card (from the Marketplace) that this home does not have is shown simply, as a list of its devices, instead of an error. Two shares that include the same device give two copies, one per share, each with that share's access.
+"Shared with me" has a first tab, **All shares**, with a card per share: who shared it, whether it is connected, what you can control, until when, how much history, and when news last came. Then one tab per share, headed by the same card. Two shares that include the same device give two copies, one per share, each with that share's access.
 
 When a share was made from a dashboard view, it **follows that view**: when the owner edits the dashboard, open pages and connected homes change with it. Access never follows the dashboard. A device the owner adds to the view stays private until they add it to the share; the owner's Xenia page lists those under **Not shared yet**. If the owner deletes the dashboard, the share keeps working on the layout it was made with.
 

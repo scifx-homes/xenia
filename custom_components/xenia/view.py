@@ -31,12 +31,9 @@ that is not one of Home Assistant's built-in cards is turned into a built-in
 one showing its devices (a tile for one, a list for more), and the same for
 card features, badges and view types. Built-in cards never run their settings.
 
-HACS CARDS, WHEN BOTH HOMES SAY YES. The owner can let a share send its HACS
-cards, and the receiving home can choose to show them, each after a warning.
-Then `custom=True`: card types and their text pass, but the same device rule
-holds INSIDE text too. Every device named in a template (`states['light.a']`)
-must be in the share and is renamed to the other home's copy; a template that
-names anything else removes its card. Taps, links and images still go.
+There is no way to turn this off. Since 1.0.3 no share sends HACS cards and no
+home shows them: a share or link stored with the old "HACS cards" option on
+works as if it were off.
 
 The same function runs twice: on the owner's side with "is it shared?", and on
 the receiving side with "which local copy is it?", because the receiving home
@@ -71,14 +68,6 @@ VIEW_TYPES = frozenset({"masonry", "sections", "panel", "sidebar"})
 # Text some HACS cards evaluate as code. Never sent, even inside built-in cards.
 CODE_MARKS = ("[[[", "${", "EVAL:", "{{", "{%", "<script", "javascript:")
 MAX_DEPTH = 30
-# Devices named inside text (templates), found by their domain so that
-# `hass.states` or `entity.state` are not taken for devices.
-DOMAINS = ("alarm_control_panel|automation|binary_sensor|button|calendar|camera|climate|counter|cover|"
-           "date|datetime|device_tracker|event|fan|group|humidifier|image|input_boolean|input_button|"
-           "input_datetime|input_number|input_select|input_text|lawn_mower|light|lock|media_player|"
-           "number|person|remote|scene|schedule|script|select|sensor|siren|sun|switch|text|time|"
-           "timer|todo|update|vacuum|valve|water_heater|weather|zone")
-IN_TEXT = re.compile(r"(?<![A-Za-z0-9_])(?:%s)\.[a-z0-9_]+(?![A-Za-z0-9_])" % DOMAINS)
 TEXT_ONLY = frozenset({"heading"})
 VIEW_KEYS = ("title", "path", "type", "icon", "max_columns", "dense_section_placement",
              "cards", "sections", "badges")
@@ -96,10 +85,6 @@ class _Out(Exception):
 
 
 Resolve = Callable[[str], Optional[str]]
-
-
-def _bad_link(s: str) -> bool:
-    return "://" in s or "//" in s or "url(" in s.lower() or s.startswith("/")
 
 
 def _plain_text(s: str) -> bool:
@@ -184,18 +169,7 @@ def builtin_only(node: Any, depth: int = 0) -> Any:
     return {k: builtin_only(v, depth + 1) for k, v in list(node.items())[:200]}
 
 
-def _in_text(text: str, resolve: Resolve, refs: list[str]) -> str:
-    """Devices named inside text, each checked and renamed. Raises _Out."""
-    def one(m: "re.Match") -> str:
-        new = resolve(m.group(0))
-        if new is None:
-            raise _Out(m.group(0))
-        refs.append(new)
-        return new
-    return IN_TEXT.sub(one, text)
-
-
-def _clean(node: Any, resolve: Resolve, refs: list[str], depth: int = 0, custom: bool = False) -> Any:
+def _clean(node: Any, resolve: Resolve, refs: list[str], depth: int = 0) -> Any:
     """Raises _Out when this node must go; returns the cleaned node otherwise."""
     if depth > MAX_DEPTH:
         raise _Out("deep")
@@ -206,8 +180,6 @@ def _clean(node: Any, resolve: Resolve, refs: list[str], depth: int = 0, custom:
                 raise _Out(node)
             refs.append(new)
             return new
-        if custom:
-            return _in_text(node[:20000], resolve, [])
         if not _token(node):
             raise _Out("text")     # free text in a list (built-in cards): that item goes
         return node
@@ -218,35 +190,31 @@ def _clean(node: Any, resolve: Resolve, refs: list[str], depth: int = 0, custom:
         for item in node[:500]:
             mine: list[str] = []
             try:
-                out.append(_clean(item, resolve, mine, depth + 1, custom))
+                out.append(_clean(item, resolve, mine, depth + 1))
             except _Out:
                 continue
             refs.extend(mine)
         return out
     if isinstance(node, dict):
         t = node.get("type")
-        if t in DROP_TYPES or (not custom and isinstance(t, str) and ":" in t):
+        if t in DROP_TYPES or (isinstance(t, str) and ":" in t):
             raise _Out(str(t))
         out = {}
         for k, v in list(node.items())[:200]:
             if not isinstance(k, str) or k in STRIP_KEYS:
                 continue
-            if isinstance(v, str):
-                if custom:
-                    if _bad_link(v):
-                        continue
-                elif not (ENTITY_RE.match(v) or _token(v) or (k in TEXT_KEYS and _plain_text(v))):
-                    continue       # free text, a style, a link: built-in cards keep none of it
+            if isinstance(v, str) and not (ENTITY_RE.match(v) or _token(v) or (k in TEXT_KEYS and _plain_text(v))):
+                continue           # free text, a style, a link: built-in cards keep none of it
             if ENTITY_RE.match(k):          # a device named as a key counts too
                 k2 = resolve(k)
                 if k2 is None:
                     raise _Out(k)
                 refs.append(k2)
                 k = k2
-            if isinstance(v, str) and not custom and not ENTITY_RE.match(v):
+            if isinstance(v, str) and not ENTITY_RE.match(v):
                 out[k] = v         # a setting word, or a plain title / name / heading
                 continue
-            out[k] = _clean(v, resolve, refs, depth + 1, custom)
+            out[k] = _clean(v, resolve, refs, depth + 1)
         return out
     raise _Out("?")   # anything that is not JSON
 
@@ -284,19 +252,18 @@ def _prune_cards(cards: Any) -> list:
             or (i + 1 < len(out) and out[i + 1].get("type") not in TEXT_ONLY)]
 
 
-def scope_view(view: Any, resolve: Resolve, custom: bool = False) -> Optional[dict]:
+def scope_view(view: Any, resolve: Resolve) -> Optional[dict]:
     """One dashboard view -> the same view holding only what `resolve` allows,
-    with each device renamed to what `resolve` returns. None if nothing is left
-    or the view is too big to send. `custom=True` keeps HACS cards (see top)."""
+    with each device renamed to what `resolve` returns, in Home Assistant's own
+    cards only. None if nothing is left or the view is too big to send."""
     if not isinstance(view, dict):
         return None
     base = {k: view[k] for k in VIEW_KEYS if k in view}
-    if not custom:
-        if base.get("type") not in VIEW_TYPES:
-            base.pop("type", None)
-        base = builtin_only(base)
+    if base.get("type") not in VIEW_TYPES:
+        base.pop("type", None)
+    base = builtin_only(base)
     try:
-        got = _clean(base, resolve, [], 0, custom)
+        got = _clean(base, resolve, [], 0)
     except _Out:
         return None
     out: dict = {k: got[k] for k in ("title", "path", "type", "icon", "max_columns",

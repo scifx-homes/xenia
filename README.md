@@ -61,7 +61,7 @@
 <tr>
 <td width="50%" valign="top">
 
-**At the door.** Share a camera live, or live with talking back through its speaker (talking needs sign-in codes). Reolink doorbells and cameras, also behind a Reolink NVR, talk over Reolink's own connection; other cameras talk where Home Assistant's own talk works. A doorbell press rings every open page that may watch that door. In your home, a sensor per person says who is on the page, watching or talking: *"when Dad is watching the porch, turn the porch light violet."*
+**At the door.** Share a camera live, or live with talking back through its speaker (talking needs sign-in codes). Talking back works wherever Home Assistant's own two-way audio works for that camera, Reolink cameras connected on their own included (not cameras behind a Reolink NVR); where it doesn't, the page simply offers no Talk. A doorbell press rings every open page that may watch that door. In your home, a sensor per person says who is on the page, watching or talking: *"when Dad is watching the porch, turn the porch light violet."*
 
 </td>
 <td width="50%" valign="top">
@@ -161,10 +161,10 @@ python tools/check_visitors.py       # the person sensors, no Home Assistant nee
 python tools/check_reach.py          # "Can people reach you?" against stand-in homes on 127.0.0.1
 python tools/check_errors.py         # error text in the panel is always words (needs node), no Home Assistant needed
 python tools/e2e_bring_back.py --restart  # 154 checks: extend, share again, new links, link address, ready-made
-python tools/e2e_xenia.py --restart  # 382 checks on two real Home Assistants
+python tools/e2e_xenia.py --restart  # 381 checks on two real Home Assistants
 python tools/e2e_two_house.py --restart  # 86 checks: two homes over a cable the test can cut
-python tools/e2e_intercom.py <url> <config>     # 77 checks: a test camera, live and talking
-python tools/e2e_intercom_page.py <url> <config> <out>  # 50 checks: the same on the phone page
+python tools/e2e_intercom.py <url> <config>     # 62 checks: a test camera, live and talking
+python tools/e2e_intercom_page.py <url> <config> <out>  # 49 checks: the same on the phone page
 python tools/e2e_push.py <url> <config>         # 78 checks: notifications, end to end
 python tools/e2e_push_page.py <url> <config> <out>      # 48 checks: the page and its service worker
 python tools/e2e_announce.py <url> <config>     # 87 checks: messages on test speakers

@@ -531,17 +531,15 @@ class PageView(_Base):
         # and asks the API with the secret from its own #fragment.
         hass: HomeAssistant = request.app["hass"]
         html = await hass.async_add_executor_job(_read, os.path.join(HERE, "www", "share.html"))
-        # intercom-seam: the talk WebSocket (intercom.py) goes to this same host; older Safari
-        # does not count ws:/wss: as 'self', so the same host is named for them.
-        host = request.host if re.fullmatch(r"[A-Za-z0-9.\-:\[\]]{1,255}", request.host or "") else ""
-        connect = f"connect-src 'self' wss://{host} ws://{host}; " if host else ""   # intercom-seam
+        # intercom-seam: the page opens no WebSocket (talking back is WebRTC, set up through
+        # the same judged POSTs), so default-src 'self' covers every request it makes.
         # push-seam: the service worker (/xenia-push/sw.js) and the home-screen manifest are
         # this home's own files, named so a later tightening of default-src keeps them.
         # Nothing plays media from a blob: (live video is a MediaStream; spoken messages
         # play on the home's speakers, not on the page), so there is no media-src.
         return web.Response(text=html, content_type="text/html", headers={
             **NO_STORE,
-            "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; " + connect +
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; "
                                        "worker-src 'self'; manifest-src 'self'; "
                                        "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
             "X-Frame-Options": "DENY"})
@@ -893,8 +891,6 @@ class StateView(_Base):
             body["pass"] = pass_token
         if shown.view is not None:
             body["view"] = shown.view
-        if shown.view_full is not None:
-            body["view_full"] = shown.view_full
         return _reply(request, body)
 
 

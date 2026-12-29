@@ -1,14 +1,13 @@
 // Runs www/strategy.js outside a browser on a xenia/received answer and prints
 // what "Shared with me" would show, as JSON. Used by e2e_xenia.py.
 //
-//   node tools/check_strategy.mjs received.json [defined-card,...]
+//   node tools/check_strategy.mjs received.json
 import fs from "fs";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const recv = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-const have = new Set((process.argv[3] || "").split(",").filter(Boolean));
 
 const reg = {};
 globalThis.HTMLElement = class {};
@@ -16,12 +15,12 @@ globalThis.window = globalThis;
 globalThis.customElements = {
   get: (n) => reg[n],
   define: (n, c) => { reg[n] = c; },
-  // Home Assistant has started; any other element (a card from HACS) never arrives here
+  // Home Assistant has started
   whenDefined: (n) => (n === "home-assistant" ? Promise.resolve() : new Promise(() => {})),
 };
 await import(pathToFileURL(path.join(here, "..", "custom_components", "xenia", "www", "strategy.js")).href);
 const S = globalThis.__xeniaStrategy;
-const out = await S.generate({ callWS: async () => recv }, (n) => have.has(n) || !!reg[n]);
+const out = await S.generate({ callWS: async () => recv });
 const cardsOf = (v) => (v.sections || []).flatMap((s) => s.cards).concat(v.cards || []);
 console.log(JSON.stringify({
   views: out.views.map((v) => ({

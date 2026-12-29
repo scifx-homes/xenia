@@ -482,8 +482,6 @@ const lowerFirst = (t) => (t ? t.charAt(0).toLowerCase() + t.slice(1) : t);
 /** People on a share who have not been removed. */
 const activePeople = (s) => ((s && s.people) || []).filter((p) => !p.removed);
 const accessOf = (a) => (a === "control" || a === "watch" || a === "talk" || a === "announce" ? a : "view");   // intercom-seam: watch, talk; announce-seam: announce
-const HACS_OWNER_SAY = "Off: other homes get Home Assistant's own cards showing the same devices. On: they may also get the HACS cards on this view, with their settings and any template text. Only devices in this share can appear in them. Those cards can run code in the other home's browser, so that home has to turn them on too.";
-const HACS_RECV_SAY = "These cards come from the other home's dashboard. Some HACS cards run code written in their settings, in this browser, while you are signed in to this Home Assistant. A home you don't fully trust could use that to act as you here. Turn on only for homes you trust. Off shows the same devices with Home Assistant's own cards.";
 const HISTORY_CHOICES = [["none", "None"], [1, "Last hour"], [24, "Last 24 hours"], [168, "Last 7 days"],
   [720, "Last 30 days"], ["period", "A set period"]];
 /** Seconds since 1970 -> the value a datetime-local input shows, in local time. */
@@ -1959,7 +1957,6 @@ class XeniaPanel extends HTMLElement {
     if (lim.announce_quiet) fact("Messages", `No spoken messages ${String(lim.announce_quiet).replace("-", " until ")}`);   // announce-seam
     const ht = historyText(s.history);
     if (ht) fact("History", ht);
-    if (s.allow_custom) fact("HACS cards", "Offered to other homes (they must turn them on too)");
     // The limits on this share, one line each.
     const nm = (eid) => ((s.entities || []).find((x) => x.entity_id === eid) || {}).name || eid;
     const ranges = (s.entities || []).filter((x) => x.clamp && Object.keys(x.clamp).length)
@@ -3216,7 +3213,7 @@ class XeniaPanel extends HTMLElement {
       layoutTouched: false, selected: new Map(), search: "", dur: "tonight", maxUses: "",
       auth: false, people: [], pName: "", pCode: "", busy: false, result: null, edited: false,
       public: false, every: 0, watchers: "", perMin: "", quiet: false,
-      hist: "none", hFrom: "", hTo: "", allowCustom: false,
+      hist: "none", hFrom: "", hTo: "",
       // limits
       clamp: new Map(),     // entity id -> {key: [low, high]} as typed
       confirm: new Set(),   // entity ids that ask for the code again
@@ -3253,7 +3250,6 @@ class XeniaPanel extends HTMLElement {
     f.perMin = lim.per_minute ? String(lim.per_minute) : "";
     f.quiet = !!lim.quiet;
     if (typeof lim.announce_quiet === "string") [f.aqFrom, f.aqTo] = lim.announce_quiet.split("-");   // announce-seam
-    f.allowCustom = !!s.allow_custom;
     const h = s.history || {};
     if (h.hours) f.hist = h.hours;
     else if (h.from && h.to) { f.hist = "period"; f.hFrom = toLocalInput(h.from); f.hTo = toLocalInput(h.to); }
@@ -3330,15 +3326,8 @@ class XeniaPanel extends HTMLElement {
       el("button", { "data-mode": "dash", text: "From a dashboard", onclick: () => this._setMode("dash") }));
     this._whatBody = el("div");
     this._countEl = el("div", { class: "count" });
-    this._customCb = el("input", { type: "checkbox", id: "allowcustom", checked: !!f.allowCustom,
-      onchange: (ev) => { f.allowCustom = ev.target.checked; } });
-    this._customWrap = el("div", { class: "warnbox" },
-      el("label", { class: "check", for: "allowcustom" }, this._customCb,
-        el("span", { text: "Let other homes use HACS cards from this view" })),
-      el("p", { class: "small", text: HACS_OWNER_SAY }));
     const what = el("div", { class: "card" },
-      el("div", { class: "step", text: "2 · What to share" }), this._modeSeg, this._whatBody, this._countEl,
-      this._customWrap);
+      el("div", { class: "step", text: "2 · What to share" }), this._modeSeg, this._whatBody, this._countEl);
 
     // 3. how long
     this._durChips = el("div", { class: "chips", role: "group", "aria-label": "How long" });
@@ -3973,7 +3962,6 @@ class XeniaPanel extends HTMLElement {
       if (!f.editId) f.selected = new Map();   // when editing, keep what is ticked
     }
     for (const b of this._modeSeg.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.mode === m));
-    if (this._customWrap) this._customWrap.hidden = true;   // shown by _pickView for a view with HACS cards
     this._live.clear();
     this._rows = new Map();
     if (m === "dash") this._renderDashPicker(initial);
@@ -4071,7 +4059,7 @@ class XeniaPanel extends HTMLElement {
       const live = on && (acc === "watch" || acc === "talk");
       c.note.textContent = !live ? "" : f.public || f.scope ? "This kind of share shows a picture only."
         : acc === "talk" && !f.auth ? "Watch and talk needs sign-in with codes (below). You will be notified when someone talks."
-        : acc === "talk" ? "They can watch, hear and talk through the camera. You will be notified when someone talks."
+        : acc === "talk" ? "They can watch and hear, and talk where the camera has Home Assistant's two-way audio. You will be notified when someone talks."
         : "They can watch live video and hear the camera. They can't talk.";
       c.note.hidden = !c.note.textContent;
     }
@@ -4370,7 +4358,6 @@ class XeniaPanel extends HTMLElement {
     const cur = this._currentView();
     this._live.clear();
     this._rows = new Map();
-    if (this._customWrap) this._customWrap.hidden = !(cur && cur.view && cur.view.custom);
     if (!cur || !cur.view) { this._viewBody.replaceChildren(); return; }
     const cards = cur.view.cards || [];
     if (reset) {
@@ -4505,7 +4492,6 @@ class XeniaPanel extends HTMLElement {
       if (f.public !== !!o.public) msg.public = f.public;
       if (limSig(fl.lim) !== limSig(o.limits || {})) msg.limits = fl.lim;
       if (histSig(fh.hist) !== histSig(o.history)) msg.history = fh.hist;
-      if (!!f.allowCustom !== !!o.allow_custom) msg.allow_custom = !!f.allowCustom;
       const oa = o.address && o.address.mode && o.address.mode !== "auto" ? { mode: o.address.mode, ...(o.address.mode === "custom" ? { url: o.address.url } : {}) } : null;
       if (JSON.stringify(fa.address) !== JSON.stringify(oa)) msg.address = fa.address;
       const oOpen = o.opens_on && o.opens_on.entity_id ? { entity_id: o.opens_on.entity_id, state: String(o.opens_on.state) } : null;
@@ -4588,7 +4574,6 @@ class XeniaPanel extends HTMLElement {
     if (f.public) msg.public = true;
     if (Object.keys(fl.lim).length) msg.limits = fl.lim;
     if (Object.keys(fh.hist).length) msg.history = fh.hist;
-    if (f.allowCustom && f.mode === "dash") msg.allow_custom = true;
     if (f.auth) {
       msg.auth = true;
       msg.people = people.map((p) => {
@@ -4700,7 +4685,7 @@ class XeniaPanel extends HTMLElement {
 
     this._linkIn = el("input", { type: "url", id: "plink", placeholder: "https://…/scifx-share/…#k=…", autocomplete: "off", spellcheck: false });
     this._nameIn = el("input", { type: "text", id: "pname", maxlength: "80", placeholder: "Mom's house" });
-    this._codeIn = el("input", { type: "text", id: "pcode", maxlength: "32", autocomplete: "off", spellcheck: false, placeholder: "Only if the share asks for one" });
+    this._codeIn = el("input", { type: "password", id: "pcode", maxlength: "32", autocomplete: "off", spellcheck: false, placeholder: "Only if the share asks for one" });
     this._connectBtn = el("button", { class: "btn primary", text: "Connect", onclick: () => this._connect() });
     this._connectMsg = el("div", { role: "status" });
     const form = this._recvForm = el("div", { class: "card" },
@@ -4820,19 +4805,13 @@ class XeniaPanel extends HTMLElement {
     b.cards = el("div", { class: "rcards" });
     b.disc = el("div", { class: "actions" });
     b.hist = el("div", { class: "rhist", hidden: true });
-    b.customCb = el("input", { type: "checkbox", id: "hacs-" + id,
-      onchange: (ev) => this._setCustom(b, ev.target.checked) });
-    b.custom = el("div", { class: "warnbox", hidden: true },
-      el("label", { class: "check", for: "hacs-" + id }, b.customCb,
-        el("span", { text: "Show HACS cards from this home" })),
-      el("p", { class: "small", text: HACS_RECV_SAY }));
     b.histBtn = el("button", { class: "btn", text: "History", "aria-expanded": "false", onclick: () => this._toggleHistory(b) });
     // Two owners: what both homes did with the device, read from the home that hosts it.
     b.coBox = el("div", { class: "ledger", hidden: true });
     b.coBtn = el("button", { class: "btn", text: "Activity", "aria-expanded": "false", onclick: () => this._toggleCoLedger(b) });
     b.root = el("div", { class: "card links", "data-link": id },
       el("div", { class: "lrow" }, el("div", { class: "txt" }, b.title, b.sub), b.pill),
-      b.say, b.signed, b.cards, b.hist, b.coBox, b.custom, el("div", { class: "actions" }, b.histBtn, b.coBtn), b.disc);
+      b.say, b.signed, b.cards, b.hist, b.coBox, el("div", { class: "actions" }, b.histBtn, b.coBtn), b.disc);
     this._paintDisc(b);
     return b;
   }
@@ -4845,8 +4824,6 @@ class XeniaPanel extends HTMLElement {
     const sub = [];
     if (l.home && l.home !== title) sub.push(`From ${l.home}`);
     if (l.label && l.label !== title) sub.push(`“${l.label}”`);
-    b.custom.hidden = !l.custom_offered;
-    if (!b.customBusy) b.customCb.checked = !!l.custom_cards;
     const cards = l.view ? viewCards(l.view) : (l.cards || []);
     const ids = l.entity_ids || cardEntityIds(cards);
     sub.push(plural(ids.length, "shared thing", "shared things"));
@@ -4954,22 +4931,6 @@ class XeniaPanel extends HTMLElement {
     b.cards.replaceChildren(...kids);
   }
 
-  async _setCustom(b, on) {
-    b.customBusy = true;
-    b.customCb.disabled = true;
-    try {
-      await this._ws({ type: "xenia/link_option", link_id: b.link.link_id, allow_custom: on });
-      this._toast(on ? "HACS cards turned on for this home" : "HACS cards turned off");
-      await this._loadReceived();
-    } catch (e) {
-      b.customCb.checked = !on;
-      this._toast(`Could not change it: ${errText(e)}`);
-    } finally {
-      b.customBusy = false;
-      b.customCb.disabled = false;
-    }
-  }
-
   /** History of a received share: asked from the other home, inside the period they allow. */
   async _toggleHistory(b) {
     const open = b.hist.hidden;
@@ -5020,7 +4981,7 @@ class XeniaPanel extends HTMLElement {
             ev.currentTarget.disabled = true;
             try { await this._ws({ type: "xenia/link_retry", link_id: b.link.link_id }); this._toast("Trying again"); } catch (e) { this._showError(e, "Could not try again"); }
             setTimeout(() => this._loadReceived(), 3000);
-          } }) : null,
+          } }) : "",
         el("button", { class: "btn danger", text: "Disconnect",
           onclick: () => { b.pending = true; this._paintDisc(b); if (b.keep) b.keep.focus(); } }));
       b.keep = null;

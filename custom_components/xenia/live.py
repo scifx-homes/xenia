@@ -25,7 +25,6 @@ from .const import DOMAIN
 @dataclass
 class Shown:
     view: Optional[dict] = None          # Home Assistant cards, for another home
-    view_full: Optional[dict] = None     # with HACS cards, when the owner allows them
     layout: list = field(default_factory=list)   # reduced cards, for a phone
     unshared: list = field(default_factory=list)  # devices on the view, not in the share
     follows: bool = False                # read from the dashboard just now
@@ -55,11 +54,9 @@ def _shown(hass: HomeAssistant, share: G.Share, cfg: Optional[dict]) -> Shown:
     allowed = share.scope()
     ids = [e.entity_id for e in share.entities]
     view = V.scope_view(v, lambda e: e if e in allowed else None)
-    full = (V.scope_view(v, lambda e: e if e in allowed else None, custom=True)
-            if share.allow_custom else None)
     layout = fit_layout(D.view_cards(v)[0], ids)
     unshared = [e for e in V.devices_in(v) if e not in allowed and hass.states.get(e) is not None]
-    return Shown(view=view, view_full=full, layout=layout, unshared=unshared, follows=True)
+    return Shown(view=view, layout=layout, unshared=unshared, follows=True)
 
 
 async def shown(hass: HomeAssistant, share: G.Share) -> Shown:

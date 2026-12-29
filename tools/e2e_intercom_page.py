@@ -3,8 +3,10 @@
     python tools/e2e_intercom_page.py http://127.0.0.1:18145 <haC dir> <out dir for screenshots>
 
 Needs the `testcam` and fake `reolink` dev integrations on that home (see e2e_intercom.py).
-Edge gets a fake microphone. Section 4b talks to the fake Reolink NVR: the page's
-microphone goes as 16 kHz PCM over the talk WebSocket and arrives as ADPCM blocks. 127.0.0.1 is a secure context for the browser; the home's LAN
+Edge gets a fake microphone. Section 4b: a Reolink camera talks over WebRTC like any
+other (nothing reaches the fake NVR's own connection), and a camera without two-way
+audio in Home Assistant shows no Talk button, only a plain sentence. 127.0.0.1 is a
+secure context for the browser; the home's LAN
 address over http is not, which is how "Talking needs a secure (https) address" is
 checked. Fictional people only.
 """
@@ -160,7 +162,8 @@ async def main() -> int:
         t_row = r["result"]
         r = await call({"type": "xenia/create", "label": "Sam at the side door", "no_end": True, "auth": True,
                         "people": [{"name": "Sam", "code": "24681357"}],
-                        "entities": [{"entity_id": "camera.side_door", "access": "talk"}]})
+                        "entities": [{"entity_id": "camera.side_door", "access": "talk"},
+                                     {"entity_id": "camera.garden", "access": "talk"}]})
         n_row = r["result"]
         lan_w, lan_t = w_row["link"], t_row["link"]
         host = lan_w.split("/scifx-share/")[0]
@@ -266,53 +269,49 @@ async def main() -> int:
             ck("talk: ... and the sensor is back to watching", v is True, v)
             await e.js("return press(tile('Front door'), 'Stop');")
 
-            print("\n4b. Talk through Reolink's own connection (fake NVR, fake microphone)")
+            print("\n4b. A Reolink camera talks over WebRTC; a camera without two-way audio has no Talk")
             local_n = n_row["link"].replace(host, BASE)
-            ck("nvr page: opens to sign-in", await e.go(local_n) and await e.until("return !!document.querySelector('.signin-form');"))
+            ck("reolink page: opens to sign-in", await e.go(local_n) and await e.until("return !!document.querySelector('.signin-form');"))
             await e.js("const i = document.querySelector('.code-in'); i.value = '24681357'; "
                        "document.querySelector('.signin-form').requestSubmit(); return 1;")
-            ck("nvr page: signed in, Live shown", await e.until("return !!btnIn(tile('Side door'), 'Live');", 10))
+            ck("reolink page: signed in, Live shown", await e.until("return !!btnIn(tile('Side door'), 'Live');", 10))
+            n0 = len((await nvr(s)).get("talks") or [])
+            c0 = len((await nvr(s)).get("cmds") or [])
             before = {x["session"] for x in (await stats(s))["sessions"]}
             await e.js("return press(tile('Side door'), 'Live');")
-            ck("nvr page: video plays", await e.until(
+            ck("reolink page: video plays", await e.until(
                 "const v = tile('Side door').querySelector('video'); return v.videoWidth > 0 && v.currentTime > 0.5;", 12))
-            ck("nvr page: Talk is shown (the same button)", await e.js("return !!btnIn(tile('Side door'), 'Talk');"))
-            new = [x for x in (await stats(s))["sessions"] if x["session"] not in before]
-            ck("nvr page: the WebRTC offer only receives sound", new and dict(new[-1]["offer_dirs"]).get("audio") == "recvonly", new)
-            n0 = len((await nvr(s))["talks"])
+            ck("reolink page: Talk is shown", await e.js("return !!btnIn(tile('Side door'), 'Talk');"))
             await e.js("return press(tile('Side door'), 'Talk');")
-            ck("nvr page: button says Stop talking", await e.until("return !!btnIn(tile('Side door'), 'Stop talking');", 5))
-            await asyncio.sleep(3.5)
+            ck("reolink page: button says Stop talking", await e.until("return !!btnIn(tile('Side door'), 'Stop talking');", 5))
+            await asyncio.sleep(3)
+            new = [x for x in (await stats(s))["sessions"] if x["session"] not in before and not x["closed"]]
+            ck("reolink page: the camera hears the microphone over WebRTC (sendrecv)",
+               new and new[-1]["audio_in_frames"] > 50 and dict(new[-1]["offer_dirs"]).get("audio") == "sendrecv", new)
             nv = await nvr(s)
-            tk = nv["talks"][n0] if len(nv["talks"]) > n0 else {}
-            ck(f"nvr page: the microphone's sound arrives at the NVR as blocks ({tk.get('blocks')} blocks)",
-               tk.get("blocks", 0) >= 30 and tk.get("bad") == 0, tk)
-            ck(f"nvr page: ...with sound in them (decoded rms {tk.get('rms')})", tk.get("rms", 0) > 50, tk)
-            ck("nvr page: one talk, channel 0, still open while talking", tk.get("ch_ids") == [1] and nv["open"], nv)
-            v = await visitor(s, n_row["id"], "talking", 1)
-            ck("nvr page: the owner's sensor for Sam says talking", v is True, v)
-            await e.shot("5b-talk-nvr.png")
+            ck("reolink page: nothing reaches the Reolink integration's own connection",
+               len(nv.get("talks") or []) == n0 and len(nv.get("cmds") or []) == c0 and not nv.get("open"),
+               {k: nv.get(k) for k in ("talks", "open")})
+            v = await visitor(s, n_row["id"], "talking", 3)
+            ck("reolink page: the owner's sensor for Sam says talking", v is True, v)
+            await e.shot("5b-talk-reolink.png")
             await e.js("return press(tile('Side door'), 'Stop talking');")
-            ck("nvr page: Stop talking puts Talk back", await e.until("return !!btnIn(tile('Side door'), 'Talk');", 5))
-            v = await visitor(s, n_row["id"], "watching", 10)
-            ck("nvr page: ... and the sensor is back to watching once the talk is over", v is True, v)
-            await asyncio.sleep(1.5)
-            nv = await nvr(s)
-            b1 = nv["talks"][n0]["blocks"]
-            await asyncio.sleep(1.5)
-            nv = await nvr(s)
-            ck("nvr page: Stop talking stops the blocks and resets the NVR",
-               nv["talks"][n0]["blocks"] == b1 and nv["talks"][n0]["reset"] and not nv["open"], nv["talks"][n0])
-            ck("nvr page: no error hint", await e.js(
+            ck("reolink page: Stop talking puts Talk back", await e.until("return !!btnIn(tile('Side door'), 'Talk');", 5))
+            ck("reolink page: no error hint", await e.js(
                 "return ![...tile('Side door').querySelectorAll('.ic-hint')].some((x) => vis(x) && x.textContent);"))
-            await e.js("return press(tile('Side door'), 'Talk');")
-            await asyncio.sleep(2)
             await e.js("return press(tile('Side door'), 'Stop');")
-            await asyncio.sleep(1.5)
-            nv = await nvr(s)
-            ck("nvr page: Stop (the live view) during a talk also ends the talk with a reset",
-               len(nv["talks"]) == n0 + 2 and nv["talks"][-1]["reset"] and not nv["open"] and nv["talks"][-1]["blocks"] > 5,
-               nv["talks"][-1:])
+            await e.js("return press(tile('Garden'), 'Live');")
+            ck("no two-way audio: video plays", await e.until(
+                "const v = tile('Garden').querySelector('video'); return v.videoWidth > 0 && v.currentTime > 0.5;", 12))
+            ck("no two-way audio: no Talk button", await e.js("return !btnIn(tile('Garden'), 'Talk');"))
+            ck("no two-way audio: says so plainly", await e.until(
+                "return [...tile('Garden').querySelectorAll('.ic-hint')].some((x) => vis(x) && "
+                "x.textContent === \"Talking back isn't available for this camera.\");", 3))
+            ck("no two-way audio: no error on the page", await e.js(
+                "return !tile('Garden').querySelector('.snap-note').textContent.toLowerCase().includes('error');"))
+            await e.js("tile('Garden').scrollIntoView({block: 'center'}); return 1;")
+            await e.shot("5c-no-talk.png")
+            await e.js("return press(tile('Garden'), 'Stop');")
 
             print("\n5. Not a secure address (the home's LAN address over http)")
             ck("lan page: opens to sign-in", await e.go(lan_t) and await e.until("return !!document.querySelector('.signin-form');"))

@@ -5,29 +5,20 @@ messages (offer, answer, ICE candidates) between the phone page and the camera
 through Home Assistant's own camera WebRTC API, keeps a list of the open live
 views, and closes them itself. Video and sound go browser <-> camera (go2rtc or a
 camera with its own WebRTC), directly or through the relay the camera's client
-configuration names. The one exception is talk to a Reolink camera ("stream",
-below): the phone's sound passes through the home on its way to the camera.
+configuration names.
 
     POST /api/scifx-share/<id>/live                    {"entity_id"} -> {session, ice_servers, talk}
     POST /api/scifx-share/<id>/live/<session>/offer    {"offer"} -> {answer, candidates}
     POST /api/scifx-share/<id>/live/<session>/candidate {"candidate": {candidate, sdpMid, sdpMLineIndex}}
     POST /api/scifx-share/<id>/live/<session>/alive    {"talking"?} -> {candidates, left_s}; every 20 s
     POST /api/scifx-share/<id>/live/<session>/close
-    POST /api/scifx-share/<id>/live/<session>/talk     -> {ticket}   (talk "stream" only)
-    GET  /api/scifx-share/<id>/live/<session>/talk     WebSocket: the ticket, then 16 kHz PCM frames
 
-Talking goes one of two ways, and the answer to starting a live view says which
-(`talk`: "webrtc", "stream" or null):
-
-- "webrtc": the phone's microphone is a WebRTC audio track to the camera
-  (go2rtc's backchannel, or a camera with its own WebRTC).
-- "stream": a Reolink camera or doorbell (also behind a Reolink NVR) that can take
-  sound over Reolink's own connection (reolink_talk.py). Preferred for Reolink
-  always: go2rtc's backchannel does not reach a camera behind an NVR. The WebRTC
-  offer stays receive-only for audio; the page sends its microphone as 16 kHz
-  16-bit mono PCM over a WebSocket opened with a one-time ticket, which only a
-  holder with `talk` gets, from a judged request. The home buffers it, encodes it,
-  paces it and ends it on the same rules as the live view (and on 45 s without sound).
+Talking back goes one way only, Home Assistant's own two-way audio: the phone's
+microphone is a WebRTC audio track to the camera (go2rtc's backchannel, or a camera
+with its own WebRTC). The answer to starting a live view says whether it can
+(`talk`: "webrtc" or null). A camera without two-way audio in Home Assistant gets
+null, and the page does not offer Talk. (Until 1.0.2 Reolink cameras had a second
+way, through the Reolink integration's own connection. It was removed in 1.0.3.)
 
 Every call is judged like the rest of the share (secret, window, person, pass,
 home) and then against the live view itself. The rules:
@@ -61,11 +52,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
 import logging
 import re
 import secrets
-import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -88,12 +77,7 @@ MAX_ICE_SERVERS = 8
 ANSWER_WAIT_S = 10        # how long the camera has to answer
 RING_GAP_S = 10           # one ring per camera in this many seconds
 TOMBSTONES = 200          # ended live views remembered, so a late ping hears why
-TICKET_S = 20             # a talk ticket must be used within this long, once
-TALK_HELLO_S = 5          # the page has this long to send its ticket on the talk WebSocket
-TALK_OVER_LIMIT = 40      # frames refused for going too fast before a talk is ended
-TALK_PATHS = ("webrtc", "stream")
 MAX_BODY = 48_000         # an offer's body: an offer of MAX_SDP, JSON-quoted (http.MAX_BODY is 16 KB)
-RT_RATE = 16000           # what the page sends on the "stream" path (reolink_talk.RATE_IN)
 
 SAYS = {
     "no_live": "This share shows a picture from this camera, not live video.",
@@ -110,11 +94,6 @@ SAYS = {
     "no_talk": "The owner changed this share. Start live view again.",
     "out_of_scope": "This camera is no longer part of this share.",
     "camera_gone": "The camera stopped.",
-    "talk_busy": "Someone else is talking through this camera right now.",
-    "no_talk_here": "This camera can't take your voice right now.",
-    "talk_failed": "Talking stopped: the camera did not take the sound.",
-    "talk_too_fast": "Talking stopped: too much sound was sent.",
-    "talk_silent": "Talking stopped after 45 seconds without sound.",
 }
 
 
@@ -316,9 +295,7 @@ class Live:
     talked: bool = False
     cand_in: int = 0
     out: list = field(default_factory=list)   # the camera's candidates, waiting for the phone
-    path: Optional[str] = None             # how talk goes: "webrtc", "stream" (reolink_talk) or None
-    ticket: Optional[tuple] = None         # (sha256 of the one-time talk ticket, expires)
-    run: Any = None                        # the talk going on now ("stream"): a TalkRun
+    path: Optional[str] = None             # how talk goes: "webrtc" or None (no talking back)
     speaking: bool = False                 # the page says its microphone is on now ("webrtc")
     link: str = ""                         # the share's secret hash when it started: a new link ends it
 
@@ -332,40 +309,23 @@ class Live:
         return self.talk and self.path == "webrtc"
 
     @property
-    def stream_talk(self) -> bool:
-        return self.talk and self.path == "stream"
-
-    @property
     def talking_now(self) -> bool:
-        """Talking through the camera right now: a talk running on the "stream" path, or
-        the page's microphone on over WebRTC (it says so on every ping, and at once on a change)."""
-        return self.talk and (self.run is not None if self.path == "stream"
-                              else self.path == "webrtc" and self.speaking)
+        """Talking through the camera right now: the page's microphone on over WebRTC
+        (it says so on every ping, and at once on a change)."""
+        return self.webrtc_talk and self.speaking
 
 
-def talk_path(talk: bool, stream_ok: bool, two_way: bool) -> Optional[str]:
-    """How a holder with this level talks through this camera. Reolink's own connection
-    first (it works behind an NVR, where go2rtc's backchannel stays silent), then WebRTC."""
-    if not talk:
-        return None
-    if stream_ok:
-        return "stream"
-    return "webrtc" if two_way else None
+def talk_path(talk: bool, two_way: bool) -> Optional[str]:
+    """How a holder with this level talks through this camera: over WebRTC when Home
+    Assistant offers two-way audio for it, else not at all."""
+    return "webrtc" if talk and two_way else None
 
 
-def new_ticket(lv: Live, t: float) -> str:
-    """A one-time ticket for the talk WebSocket (a browser cannot put headers on one)."""
-    tok = secrets.token_urlsafe(24)
-    lv.ticket = (hashlib.sha256(tok.encode()).hexdigest(), t + TICKET_S)
-    return tok
-
-
-def use_ticket(lv: Live, tok: Any, t: float) -> bool:
-    """True once for a ticket that is this live view's, unused and in time."""
-    held, lv.ticket = lv.ticket, None
-    if held is None or not isinstance(tok, str) or not tok or len(tok) > 128 or t > held[1]:
-        return False
-    return secrets.compare_digest(held[0], hashlib.sha256(tok.encode()).hexdigest())
+def nvr_channel(platform: Optional[str], via_device_id: Optional[str]) -> bool:
+    """A Reolink camera that Home Assistant reaches through another device (a Reolink NVR or
+    hub). Home Assistant may still report two-way audio for it, but its own talk path cannot
+    reach a camera behind an NVR, so Xenia does not offer Talk there."""
+    return platform == "reolink" and bool(via_device_id)
 
 
 class Registry:
@@ -460,43 +420,6 @@ def is_ring(domain: str, old: Optional[str], new: Optional[str], device_class: O
     return False
 
 
-class TalkRun:
-    """One talk on the "stream" path: the page's frames in, a reolink_talk.TalkPump out.
-    The live view holds it (Live.run); ending the live view aborts it at once."""
-
-    def __init__(self, pump: Any, on_ready: Optional[Callable[[], None]] = None) -> None:
-        self.pump = pump
-        self.on_ready = on_ready
-        self.over = 0
-        self.done = asyncio.Event()
-
-    def feed(self, data: Any) -> bool:
-        ok = self.pump.feed(data)
-        if not ok and not self.pump.stopping and not self.pump.aborted:
-            self.over += 1
-            if self.over > TALK_OVER_LIMIT:
-                self.abort("talk_too_fast")
-        return ok
-
-    def stop(self) -> None:
-        self.pump.stop()
-
-    def abort(self, why: str) -> None:
-        self.pump.abort(why)
-
-    def ready(self) -> None:
-        if self.on_ready is not None:
-            try:
-                self.on_ready()
-            except Exception:  # noqa: BLE001
-                pass
-
-
-def talk_end_code(why: str) -> str:
-    """What the page is told when a talk ends: the pump's own reasons get talk wording."""
-    return {"silent": "talk_silent"}.get(why, why)
-
-
 # ================================================================== Home Assistant
 DATA = "intercom"
 
@@ -515,23 +438,6 @@ class Intercom:
         self.unsubs: list = []
         self.ring_last: dict[str, float] = {}
         self.starts = G.RateLimiter()
-        self._reolink: Any = None
-
-    @property
-    def reolink(self) -> Any:
-        """Talk over Reolink's own connection (reolink_talk.ReolinkTalk), made on first use."""
-        if self._reolink is None:
-            from .reolink_talk import ReolinkTalk
-            self._reolink = ReolinkTalk(self.hass)
-        return self._reolink
-
-    async def stream_ok(self, entity_id: str) -> bool:
-        """This camera takes sound over Reolink's own connection."""
-        try:
-            return await self.reolink.can_talk(entity_id)
-        except Exception:  # noqa: BLE001 - never stop a live view over it
-            _LOGGER.exception("Xenia intercom: asking %s for its talk ability failed", entity_id)
-            return False
 
     def talked(self, share: G.Share, lv: Live) -> None:
         """The first time a live view's microphone is used: one activity line and a notification."""
@@ -563,23 +469,6 @@ class Intercom:
             self.talked(share, lv)
             self._announce(share, "talk", entity_id=lv.entity_id, **({"who": lv.who} if lv.who else {}))
 
-    async def run_talk(self, lv: Live, run: TalkRun) -> str:
-        """One talk through Reolink's own connection. Returns why it ended."""
-        from .reolink_talk import TalkBusy
-        try:
-            why = await self.reolink.talk(lv.entity_id, run.pump, on_ready=run.ready)
-        except TalkBusy:
-            why = "talk_busy"
-        except Exception:  # noqa: BLE001
-            _LOGGER.exception("Xenia intercom: talking through %s failed", lv.entity_id)
-            why = "talk_failed"
-        finally:
-            if lv.run is run:
-                lv.run = None
-                self.talk_state(self.st.shares.get(lv.share_id) if self.st else None, lv, True)
-            run.done.set()
-        return why
-
     # ------------------------------------------------------------ life
     def start(self) -> None:
         from homeassistant.const import EVENT_STATE_CHANGED
@@ -591,8 +480,6 @@ class Intercom:
         self.unsubs.append(async_track_time_interval(self.hass, callback(lambda _n: self.rejudge()),
                                                      timedelta(seconds=TICK_S)))
         self.unsubs.append(self.hass.bus.async_listen(EVENT_STATE_CHANGED, callback(lambda ev: self._on_state(ev))))
-        # The Reolink talk self-check, once, at start (logged once if anything it needs is missing).
-        self.hass.async_create_task(self.reolink.async_check())
 
     def stop(self) -> None:
         for u in self.unsubs:
@@ -671,9 +558,6 @@ class Intercom:
             return None
         from .visitors import changed
         changed(self.hass, lv.share_id)          # the person sensors: no longer watching
-        if lv.run is not None:
-            lv.run.abort(why)                # the talk stops with the live view, at once
-        lv.ticket = None
         if lv.ha_sid:
             cam = self._cam(lv.entity_id, need_on=False)
             if cam is not None:
@@ -764,6 +648,19 @@ def _two_way(cam: Any) -> bool:
         return False
 
 
+def _behind_nvr(hass: Any, entity_id: str) -> bool:
+    """Read from Home Assistant's own entity and device registries (public API)."""
+    try:
+        from homeassistant.helpers import device_registry as dr, entity_registry as er
+        ent = er.async_get(hass).async_get(entity_id)
+        if ent is None or not ent.device_id:
+            return False
+        dev = dr.async_get(hass).async_get(ent.device_id)
+        return nvr_channel(ent.platform, dev.via_device_id if dev else None)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def get(hass: Any) -> Optional[Intercom]:
     from .const import DOMAIN
     return hass.data.get(DOMAIN, {}).get(DATA)
@@ -801,7 +698,6 @@ def async_setup(hass: Any, entry: Any) -> None:
 
 # ------------------------------------------------------------------ the routes
 def views() -> tuple:
-    from aiohttp import web
     from .http import MAX_BODY as BODY, _Base, _body, _bound, _fire, _home, _reply
 
     def _ok(request: Any, body: dict) -> Any:
@@ -832,9 +728,8 @@ def views() -> tuple:
             cam = ic._cam(eid)
             if cam is None or not _webrtc(cam):
                 return self._refuse(refused("no_webrtc", 409), request)
-            # How talk goes, decided before the live view is counted (asking a Reolink
-            # channel for its talk ability is a round trip; the answer is kept a while).
-            path = talk_path(acc == G.ACCESS_TALK, acc == G.ACCESS_TALK and await ic.stream_ok(eid), _two_way(cam))
+            # Talk only where Home Assistant's own two-way audio works for this camera.
+            path = talk_path(acc == G.ACCESS_TALK, _two_way(cam) and not _behind_nvr(hass, eid))
             holder = holder_of(request.headers.get("X-Scifx-Session"))
             for old in ic.reg.stale_of(share.id, holder, eid):
                 ic.end(old.id, "replaced")
@@ -893,25 +788,7 @@ def views() -> tuple:
                 ic.talk_state(share, lv, was)
                 out, lv.out = lv.out, []
                 return _ok(request, {"candidates": out, "left_s": max(0, int(lv.started + MAX_S - _now()))})
-            if what == "talk":
-                # A one-time ticket for the talk WebSocket: only for talk on the "stream" path,
-                # judged like every other call above (share, person, pass, home, the live view).
-                if not lv.stream_talk:
-                    return self._refuse(refused("no_talk_here", 409), request)
-                if ic.reolink.busy(lv.entity_id) and lv.run is None:
-                    return self._refuse(refused("talk_busy", 409), request)
-                return _ok(request, {"ticket": new_ticket(lv, _now()), "rate": RT_RATE, "frame_ms": 20})
             return self._refuse(G.Refused("bad_action", 400), request)
-
-        async def get(self, request: Any, share_id: str, live_id: str, what: str) -> Any:
-            """The talk WebSocket. A browser cannot send headers here, so the page first
-            gets a one-time ticket from the judged POST .../talk and sends it as the first message."""
-            hass = request.app["hass"]
-            ic = get(hass)
-            lv = ic.reg.lives.get(live_id) if ic is not None and what == "talk" else None
-            if lv is None or lv.share_id != share_id or not lv.stream_talk:
-                return self._refuse(G.Refused("live_ended", 410, say("live_ended"), {"live_code": "live_ended"}), request)
-            return await _talk_socket(hass, ic, lv, request)
 
         async def _offer(self, request: Any, ic: Intercom, share: G.Share, lv: Live, body: dict) -> Any:
             if lv.offered:
@@ -976,76 +853,5 @@ def views() -> tuple:
             except Exception as exc:  # noqa: BLE001
                 _LOGGER.debug("Xenia intercom: candidate refused by %s: %s", lv.entity_id, exc)
             return _ok(request, {})
-
-    async def _talk_socket(hass: Any, ic: Intercom, lv: Live, request: Any) -> Any:
-        from aiohttp import WSMsgType
-        from . import reolink_talk as RT
-        ws = web.WebSocketResponse(max_msg_size=RT.FRAME_MAX + 256, heartbeat=20)
-        await ws.prepare(request)
-
-        async def end(code: str, close: int = 1000) -> Any:
-            if not ws.closed:
-                try:
-                    await ws.send_json({"type": "end", "code": code, "say": "" if code == "stopped" else say(code)})
-                    await ws.close(code=close)
-                except Exception:  # noqa: BLE001 - the page is gone
-                    pass
-            return ws
-
-        try:
-            first = await asyncio.wait_for(ws.receive(), TALK_HELLO_S)
-        except asyncio.TimeoutError:
-            return await end("live_ended", 4401)
-        tok = None
-        if first.type == WSMsgType.TEXT:
-            try:
-                tok = json.loads(first.data).get("ticket")
-            except Exception:  # noqa: BLE001
-                tok = None
-        if ic.reg.lives.get(lv.id) is not lv or not use_ticket(lv, tok, _now()):
-            return await end("live_ended", 4401)
-        why = ic.why_end(lv)
-        if why:
-            ic.end(lv.id, why)
-            return await end(why)
-        share = ic.st.shares.get(lv.share_id)
-        old = lv.run
-        if old is not None:                      # an earlier talk of this live view: finish it first
-            old.abort("replaced")
-            try:
-                await asyncio.wait_for(old.done.wait(), RT.RESET_TIMEOUT_S + 2)
-            except asyncio.TimeoutError:
-                return await end("talk_busy")
-            if ic.reg.lives.get(lv.id) is not lv:   # the live view ended while the earlier talk finished
-                return await end(ic.reg.ended.get(lv.id) or "live_ended")
-
-        def ready() -> None:
-            if not ws.closed:
-                hass.async_create_task(ws.send_json({"type": "ready"}))
-        run = TalkRun(RT.TalkPump(), ready)
-        was = lv.talking_now
-        lv.run = run
-        ic.talk_state(share, lv, was)
-        task = hass.async_create_background_task(ic.run_talk(lv, run), f"xenia talk {lv.entity_id}")
-
-        async def finish() -> None:
-            why = await asyncio.shield(task)
-            await end(talk_end_code(why))
-        fin = hass.async_create_task(finish())
-        try:
-            async for msg in ws:
-                if msg.type == WSMsgType.BINARY:
-                    run.feed(msg.data)
-                elif msg.type == WSMsgType.TEXT and msg.data.strip() in ('"stop"', "stop", '{"type":"stop"}'):
-                    run.stop()
-                if task.done():
-                    break
-        finally:
-            run.stop()                           # the page stopped or went away: what is left plays, then reset
-        try:
-            await asyncio.wait_for(asyncio.shield(fin), RT.RESET_TIMEOUT_S + 5)
-        except Exception:  # noqa: BLE001
-            pass
-        return ws
 
     return (LiveStartView, LiveSessionView)

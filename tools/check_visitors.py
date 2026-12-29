@@ -108,14 +108,10 @@ ck("derive: microphone on over WebRTC -> talking, through that camera",
    V.derive("s-1", dad.id, 1, [w, t_rtc]) == ("talking", CAM))
 w.speaking = True
 ck("live: a watch-only live view that says it talks is not talking", not w.talking_now)
-t_st = live("s-1", CAM, "talk", pid=dad.id, path="stream")
-t_st.speaking = True
-ck("live: on the stream path the page's word alone is not talking", not t_st.talking_now)
-t_st.run = object()
-ck("live: a talk running on the stream path is talking", t_st.talking_now)
-ck("derive: talking over the stream path -> talking", V.derive("s-1", dad.id, 0, [t_st]) == ("talking", CAM))
-t_st.run = None
-ck("derive: the stream talk ends -> back to watching", V.derive("s-1", dad.id, 0, [t_st]) == ("watching", CAM))
+t_no = live("s-1", CAM, "talk", pid=dad.id, path=None)
+t_no.speaking = True
+ck("live: talk access on a camera without two-way audio is never talking", not t_no.talking_now)
+ck("derive: ... so that person shows as watching", V.derive("s-1", dad.id, 0, [t_no]) == ("watching", CAM))
 other = live("s-1", CAM, "talk", pid=sam.id, path="webrtc")
 other.speaking = True
 ck("derive: another person's live view does not count", V.derive("s-1", dad.id, 1, [other]) == ("on_page", None))

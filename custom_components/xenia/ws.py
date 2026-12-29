@@ -88,7 +88,6 @@ def share_row(hass: HomeAssistant, st: Any, s: G.Share, urls: Any) -> dict:
         **_shown_row(hass, s),
         "auth": bool(s.auth), "people": [_person_row(s, p) for p in s.people],
         "public": bool(s.public), "limits": s.limit_dict(), "history": dict(s.history or {}),
-        "allow_custom": bool(s.allow_custom),
         "opens_on": dict(s.opens_on or {}), "presence": s.presence, "stats_only": dict(s.stats_only or {}),
         "credentials": [G.credential_public(c) for c in s.credentials],
         "watching": hass.data[DOMAIN]["watching"].get(s.id, 0),
@@ -250,7 +249,6 @@ async def ws_dashboards(hass: HomeAssistant, conn: websocket_api.ActiveConnectio
     vol.Optional("public"): bool,
     vol.Optional("limits"): LIMITS,
     vol.Optional("history"): HISTORY,
-    vol.Optional("allow_custom"): bool,
     vol.Optional("opens_on"): OPENS_ON,
     vol.Optional("presence"): vol.Any(None, str),
     vol.Optional("stats_only"): STATS,
@@ -274,7 +272,6 @@ async def ws_create(hass: HomeAssistant, conn: websocket_api.ActiveConnection, m
                         layout=_layout(msg.get("layout"), scoped), source=msg.get("source"),
                         auth=bool(msg.get("auth")), limits=G.clean_limits(msg.get("limits")),
                         history=G.clean_history(msg.get("history")),
-                        allow_custom=bool(msg.get("allow_custom")),
                         address=G.clean_address(msg.get("address")))
         if msg.get("public"):
             if msg.get("auth") or msg.get("people"):
@@ -309,7 +306,6 @@ async def ws_create(hass: HomeAssistant, conn: websocket_api.ActiveConnection, m
     vol.Optional("public"): bool,
     vol.Optional("limits"): LIMITS,
     vol.Optional("history"): HISTORY,
-    vol.Optional("allow_custom"): bool,
     vol.Optional("opens_on"): OPENS_ON,
     vol.Optional("presence"): vol.Any(None, str),
     vol.Optional("stats_only"): STATS,
@@ -362,9 +358,6 @@ async def ws_update(hass: HomeAssistant, conn: websocket_api.ActiveConnection, m
         if "history" in msg:
             s.history = G.clean_history(msg["history"])
             changed.append("history")
-        if "allow_custom" in msg:
-            s.allow_custom = bool(msg["allow_custom"])
-            changed.append("hacs_cards")
         if "address" in msg:
             s.address = G.clean_address(msg["address"])
             changed.append("address")
@@ -612,17 +605,12 @@ def _about(rt: Any) -> dict:
             "updated": G.iso(rt.updated)}
 
 
-def received_view(rt: Any, local: dict[str, str], allow_custom: bool = False) -> Optional[dict]:
-    """The other home's dashboard view, on this home's copies. Cut again here:
-    this home does not take the other home's word for what is in it. HACS
-    cards only when the other home offers them AND this home said yes."""
-    if rt is None:
-        return None
-    if allow_custom and rt.view_full:
-        got = V.scope_view(V.sane_view(rt.view_full), local.get, custom=True)
-        if got is not None:
-            return got
-    if not rt.view:
+def received_view(rt: Any, local: dict[str, str]) -> Optional[dict]:
+    """The other home's dashboard view, on this home's copies, in Home Assistant's
+    own cards. Cut again here: this home does not take the other home's word for
+    what is in it. (A link stored by 1.0.2 or older may still carry
+    "allow_custom", the old HACS cards option; it is not read.)"""
+    if rt is None or not rt.view:
         return None
     return V.scope_view(V.sane_view(rt.view), local.get)
 
@@ -664,16 +652,14 @@ async def ws_received(hass: HomeAssistant, conn: websocket_api.ActiveConnection,
                 "status": rt.status if rt else "not_loaded", "say": rt.say if rt else None,
                 "auth": bool(row.get("session")), "signed_in_as": row.get("who"),
                 "cards": native_cards(layout, local), "entity_ids": list(local.values()),
-                "view": received_view(rt, local, bool(row.get("allow_custom"))),
-                "custom_offered": bool(rt and rt.view_full),
-                "custom_cards": bool(row.get("allow_custom") and rt and rt.view_full), **_about(rt)}
+                "view": received_view(rt, local), **_about(rt)}
 
     def fallback(row: dict) -> dict:
         rt = d["links"].get(row["id"])
         return {"link_id": row["id"], "title": row.get("title"), "home": row.get("peer_name"),
                 "label": None, "status": rt.status if rt else "not_loaded", "say": rt.say if rt else None,
                 "auth": bool(row.get("session")), "signed_in_as": row.get("who"),
-                "cards": [], "entity_ids": [], "view": None, "custom_offered": False, "custom_cards": False}
+                "cards": [], "entity_ids": [], "view": None}
 
     conn.send_result(msg["id"], {"links": each_row(list(d["linkstore"].links.values()), build, fallback)})
 
@@ -714,22 +700,6 @@ async def ws_history(hass: HomeAssistant, conn: websocket_api.ActiveConnection, 
               for x in got.get("series") or [] if isinstance(x, dict) and x.get("key") in here]
     conn.send_result(msg["id"], {"from": got.get("from"), "to": got.get("to"), "cut": bool(got.get("cut")),
                                  "window": got.get("window"), "series": series})
-
-
-@websocket_api.require_admin
-@websocket_api.websocket_command({vol.Required("type"): "xenia/link_option", vol.Required("link_id"): str,
-                                  vol.Required("allow_custom"): bool})
-@websocket_api.async_response
-async def ws_link_option(hass: HomeAssistant, conn: websocket_api.ActiveConnection, msg: dict) -> None:
-    """This home's own choice for one connection: show the other home's HACS cards."""
-    ls = hass.data[DOMAIN]["linkstore"]
-    row = ls.links.get(msg["link_id"])
-    if row is None:
-        conn.send_error(msg["id"], "not_found", "No such connection.")
-        return
-    row["allow_custom"] = bool(msg["allow_custom"])
-    await ls.async_save()
-    conn.send_result(msg["id"], {"ok": True, "allow_custom": row["allow_custom"]})
 
 
 def _scifx_summary(sync) -> dict:
@@ -1296,4 +1266,4 @@ def ws_panel_error(hass: HomeAssistant, conn: websocket_api.ActiveConnection, ms
 COMMANDS = (ws_panel_error, ws_reach, ws_extend, ws_share_again, ws_turn_on_again, ws_new_link, ws_turn_on_new_link, ws_share_options,
             ws_notify_services, ws_presets, ws_preset_save, ws_preset_update,
             ws_preset_delete, ws_preset_use, ws_link_retry, ws_recovery, ws_kit_make, ws_kit_confirm, ws_rotate, ws_guard_confirm, ws_info, ws_dashboards, ws_create, ws_update, ws_person_add, ws_person_windows, ws_person_remove,
-            ws_revoke, ws_delete, ws_ledger, ws_connect, ws_disconnect, ws_received, ws_history, ws_link_option, ws_export)
+            ws_revoke, ws_delete, ws_ledger, ws_connect, ws_disconnect, ws_received, ws_history, ws_export)

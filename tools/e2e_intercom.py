@@ -12,13 +12,12 @@ sound is rewritten to receive-only and the camera receives no sound; talk works
 /state; the per-share and per-home limits; revoke, person removal and silence close
 a live view (the camera session is closed); a doorbell press reaches /events.
 
-Talk through Reolink's own connection (section 7) needs the dev fake `reolink`
-integration on that home (haC/custom_components/reolink: a "NVR" whose Baichuan
-object records the talk blocks and decodes them): the live view says talk "stream",
-the WebRTC offer stays receive-only for sound, PCM over the talk WebSocket arrives at
-the "NVR" as paced ADPCM blocks with sound in them, then the reset; tickets are one-time;
-one talk per channel; watch cannot talk; removing the person stops the talk at once;
-45 s without sound ends it.
+Section 7 needs the dev fake `reolink` integration on that home
+(haC/custom_components/reolink: two cameras behind a fake "NVR" whose connection
+records anything sent to it). Since 1.0.3 a Reolink camera talks like any other
+camera, over WebRTC (Home Assistant's own two-way audio), and nothing ever reaches
+the Reolink integration's own connection. A camera without two-way audio in Home
+Assistant is not offered Talk, and gets no sound.
 """
 from __future__ import annotations
 
@@ -205,48 +204,6 @@ async def stats(s):
 async def nvr(s):
     async with s.get(BASE + "/api/reolinkfake/stats", headers=OWNER) as r:
         return await r.json()
-
-
-def melody(rate, seconds):
-    t = np.arange(int(rate * seconds)) / rate
-    f = 300 + 200 * np.sin(2 * math.pi * 0.7 * t)
-    env = np.maximum(0, np.sin(2 * math.pi * 3 * t)) ** 0.5
-    return (9000 * env * np.sin(2 * math.pi * f * t)).astype("<i2")
-
-
-class TalkSocket:
-    """The page's talk WebSocket: ticket first, then 20 ms PCM frames in real time."""
-
-    def __init__(self, s, phone, sid):
-        self.s, self.p, self.sid = s, phone, sid
-        self.ws, self.msgs = None, []
-
-    async def open(self, ticket):
-        url = (BASE + f"/api/scifx-share/{self.p.id}/live/{self.sid}/talk").replace("http", "ws", 1)
-        self.ws = await self.s.ws_connect(url)
-        await self.ws.send_str(json.dumps({"ticket": ticket}))
-
-    async def next(self, timeout=10):
-        try:
-            m = await self.ws.receive(timeout=timeout)
-        except asyncio.TimeoutError:
-            return None
-        if m.type == aiohttp.WSMsgType.TEXT:
-            d = json.loads(m.data)
-            self.msgs.append(d)
-            return d
-        return {"type": "closed", "close": m.type.name}
-
-    async def stream(self, pcm, stop=True):
-        t0 = time.monotonic()
-        for k in range(0, len(pcm), 320):
-            if self.ws.closed:
-                return False
-            await self.ws.send_bytes(pcm[k:k + 320].tobytes())
-            await asyncio.sleep(max(0, t0 + (k + 320) / 16000 - time.monotonic()))
-        if stop:
-            await self.ws.send_str("stop")
-        return True
 
 
 def cam_session(st, before):
@@ -485,144 +442,57 @@ async def main() -> int:
         t1.cancel()
         t2.cancel()
 
-        print("\n7. Talk through Reolink's own connection (fake NVR)")
-        SIDE, YARD = "camera.side_door", "camera.yard"
+        print("\n7. Reolink cameras talk only through Home Assistant's own two-way audio")
+        # The dev fake `reolink` integration is still on this home, with its fake NVR connection:
+        # Xenia must never use it. Talk goes over WebRTC, like any other camera.
+        SIDE = "camera.side_door"
         e_row, e_key = await make("Sam at the side door", [{"entity_id": SIDE, "access": "talk"},
-                                                          {"entity_id": YARD, "access": "talk"}], auth=True,
-                                  people=[{"name": "Sam", "code": "11223344"}, {"name": "Jordan", "code": "44332211"}])
-        f_row, f_key = await make("Riley watches the side door", [{"entity_id": SIDE, "access": "watch"}])
+                                                          {"entity_id": GARDEN, "access": "talk"}], auth=True,
+                                  people=[{"name": "Sam", "code": "11223344"}])
         sam = Phone(s, e_row["id"], e_key, "Sam")
         await sam.signin("11223344")
         await sam.req("GET", "/state?open=1")
+        n0 = len((await nvr(s)).get("talks") or [])
+        c0 = len((await nvr(s)).get("cmds") or [])
         before = {x["session"] for x in (await stats(s))["sessions"]}
-        ls = Live(sam, SIDE, send_audio=True)                  # aiortc offers to send sound anyway
+        ls = Live(sam, SIDE, send_audio=True)
         st, a = await ls.start()
-        ck("nvr: Sam's live view starts with talk 'stream'", st == 200 and ls.start_body.get("talk") == "stream",
-           ls.start_body)
-        ck("nvr: connected (video through WebRTC as usual)", await ls.wait_connected() == "connected")
+        ck("reolink: the live view offers talk over WebRTC (never 'stream')",
+           st == 200 and ls.start_body.get("talk") == "webrtc", ls.start_body)
+        ck("reolink: connected", await ls.wait_connected() == "connected")
+        for _ in range(4):
+            await asyncio.sleep(1)
+            await ls.alive(talking=True)
         cs = cam_session(await stats(s), before)
-        ck("nvr: the WebRTC offer the camera saw only receives sound",
-           cs and dict(cs["offer_dirs"]).get("audio") == "recvonly", cs)
-        n0 = len((await nvr(s))["talks"])
-        st, t = await sam.req("POST", f"/live/{ls.sid}/talk", {})
-        ck("nvr: Sam gets a talk ticket", st == 200 and isinstance(t.get("ticket"), str) and t.get("rate") == 16000, (st, t))
-        ts = TalkSocket(s, sam, ls.sid)
-        await ts.open(t["ticket"])
-        m = await ts.next()
-        ck("nvr: the home says ready (TalkConfig accepted)", m and m.get("type") == "ready", m)
-        pcm = melody(16000, 2.0)
-        t_send = time.monotonic()
-        await ts.stream(pcm)
-        m = await ts.next(10)
-        took = time.monotonic() - t_send
-        ck("nvr: after stop the home plays what it has, resets and says the talk ended",
-           m and m.get("type") == "end" and m.get("code") == "stopped", m)
+        ck("reolink: the camera saw sendrecv audio and got the phone's sound",
+           cs and dict(cs["offer_dirs"]).get("audio") == "sendrecv" and cs["audio_in_frames"] > 20, cs)
         nv = await nvr(s)
-        tk = nv["talks"][n0] if len(nv["talks"]) > n0 else {}
-        ck(f"nvr: blocks arrived at the NVR ({tk.get('blocks')} of 64 ms; 2 s sent)", 30 <= tk.get("blocks", 0) <= 34, tk)
-        ck(f"nvr: they decode to sound (rms {tk.get('rms')})", tk.get("rms", 0) > 1000, tk)
-        ck("nvr: well formed, one message id, channel 0 (ch_id 1), adpcm config",
-           tk.get("bad") == 0 and len(tk.get("mess_ids", [])) == 1 and tk.get("ch_ids") == [1] and tk.get("config_ok"), tk)
-        ck(f"nvr: paced in real time ({tk.get('span_s')} s span, largest gap {tk.get('max_gap_s')} s)",
-           tk.get("span_s", 0) >= 1.6 and tk.get("max_gap_s", 1) < 0.2, tk)
-        ck("nvr: and reset at the end (cmd 11)", tk.get("reset") is True and nv["open"] is False, tk)
-        ck(f"nvr: the stop round trip is short ({took - 2.0:.2f} s after the last frame)", took - 2.0 < 1.5)
-        ts2 = TalkSocket(s, sam, ls.sid)
-        await ts2.open(t["ticket"])
-        m = await ts2.next()
-        ck("nvr: a used ticket does not open a second talk", m and m.get("type") == "end" and m.get("code") == "live_ended", m)
-        r = await ws.call({"type": "xenia/ledger", "share_id": e_row["id"], "limit": 20})
+        ck("reolink: nothing was sent over the Reolink integration's own connection",
+           len(nv.get("talks") or []) == n0 and len(nv.get("cmds") or []) == c0, {k: nv.get(k) for k in ("talks", "open")})
+        st, b = await sam.req("POST", f"/live/{ls.sid}/talk", {})
+        ck("reolink: the old talk-ticket route is gone (400 bad_action)", st == 400 and b.get("code") == "bad_action", (st, b))
+        async with s.get(BASE + f"/api/scifx-share/{e_row['id']}/live/{ls.sid}/talk") as r:
+            ck("reolink: the old talk WebSocket is gone", r.status in (404, 405), r.status)
+        await ls.close()
+        # a camera Home Assistant has no two-way audio for: the page is not offered Talk
+        before = {x["session"] for x in (await stats(s))["sessions"]}
+        lg = Live(sam, GARDEN, send_audio=True)
+        st, a = await lg.start()
+        ck("no two-way audio: talk access, but no Talk offered (talk null, may_talk true)",
+           st == 200 and lg.start_body.get("talk") is None and lg.start_body.get("may_talk") is True, lg.start_body)
+        ck("no two-way audio: video still connects", await lg.wait_connected() == "connected")
+        await asyncio.sleep(1)
+        await lg.alive(talking=True)
+        cs = cam_session(await stats(s), before)
+        ck("no two-way audio: the camera gets a receive-only offer and no sound",
+           cs and dict(cs["offer_dirs"]).get("audio") in ("recvonly", "inactive") and cs["audio_in_frames"] == 0, cs)
+        r = await ws.call({"type": "xenia/ledger", "share_id": e_row["id"], "limit": 30})
         lines = r.get("result") or []
         lines = lines.get("rows", lines) if isinstance(lines, dict) else lines
-        ck("nvr: the activity says Sam talked", any(x.get("what") == "talk" and x.get("who") == "Sam" for x in lines),
-           lines[:5])
-
-        # the yard camera says it has no talk format: talk goes the WebRTC way there
-        ly = Live(sam, YARD, send_audio=True)
-        st, _ = await ly.start()
-        ck("nvr: a Reolink channel without talk ability falls back to WebRTC talk",
-           st == 200 and ly.start_body.get("talk") == "webrtc", ly.start_body)
-        st, b = await sam.req("POST", f"/live/{ly.sid}/talk", {})
-        ck("nvr: ...and gets no talk ticket there (409)", st == 409 and b.get("code") == "no_talk_here", (st, b))
-        await ly.close()
-
-        # watch-only cannot talk
-        riley = Phone(s, f_row["id"], f_key, "Riley")
-        await riley.req("GET", "/state?open=1")
-        lw = Live(riley, SIDE, send_audio=False)
-        st, _ = await lw.start()
-        ck("nvr: watch-only: no talk offered", st == 200 and lw.start_body.get("talk") is None, lw.start_body)
-        st, b = await riley.req("POST", f"/live/{lw.sid}/talk", {})
-        ck("nvr: watch-only: no ticket (409)", st == 409, (st, b))
-        st, b = await riley.req("POST", f"/live/{ls.sid}/talk", {})
-        ck("nvr: another share's page cannot get a ticket for Sam's live view (410)", st == 410, (st, b))
-        async with s.ws_connect((BASE + f"/api/scifx-share/{e_row['id']}/live/{ls.sid}/talk").replace("http", "ws", 1)) as w:
-            await w.send_str(json.dumps({"ticket": "made-up"}))
-            m = await w.receive(timeout=5)
-            ck("nvr: a made-up ticket is refused", m.type == aiohttp.WSMsgType.TEXT and json.loads(m.data).get("code") == "live_ended")
-        await lw.close()
-
-        # one talk per channel
-        jordan = Phone(s, e_row["id"], e_key, "Jordan")
-        await jordan.signin("44332211")
-        await jordan.req("GET", "/state?open=1")
-        lj = Live(jordan, SIDE, send_audio=False)
-        st, _ = await lj.start()
-        st, t = await sam.req("POST", f"/live/{ls.sid}/talk", {})
-        ts = TalkSocket(s, sam, ls.sid)
-        await ts.open(t["ticket"])
-        await ts.next()
-        feeder = asyncio.create_task(ts.stream(melody(16000, 8.0), stop=False))
-        await asyncio.sleep(0.5)
-        st, b = await jordan.req("POST", f"/live/{lj.sid}/talk", {})
-        ck("nvr: while Sam talks, Jordan is told someone else is talking (409 talk_busy)",
-           st == 409 and b.get("code") == "talk_busy", (st, b))
-        # removing Sam stops Sam's talk at once
-        n1 = len((await nvr(s))["talks"])
-        sam_id = next(p["id"] for p in e_row["people"] if p["name"] == "Sam")
-        t_rm = time.monotonic()
-        r = await ws.call({"type": "xenia/person_remove", "share_id": e_row["id"], "person_id": sam_id})
-        m = await ts.next(5)
-        ck(f"nvr: removing Sam ends the talk at once ({time.monotonic() - t_rm:.2f} s, code {m and m.get('code')})",
-           m and m.get("type") == "end" and m.get("code") == "signed_out" and time.monotonic() - t_rm < 1.5, m)
-        feeder.cancel()
-        await asyncio.sleep(0.5)
-        nv = await nvr(s)
-        ck("nvr: ...and the NVR got its reset", nv["talks"][n1 - 1]["reset"] is True and nv["open"] is False, nv["talks"][-1:])
-        await ls.close(tell=False)
-        # Jordan can talk now
-        st, t = await jordan.req("POST", f"/live/{lj.sid}/talk", {})
-        tj = TalkSocket(s, jordan, lj.sid)
-        if st == 200:
-            await tj.open(t["ticket"])
-        m = await tj.next() if st == 200 else None
-        ck("nvr: Jordan can talk once Sam's talk is over", m and m.get("type") == "ready", (st, t, m))
-        await tj.stream(melody(16000, 0.5))
-        await tj.next()
-        await lj.close()
-
-        if not SKIP_SILENT:
-            st, t = await jordan.req("POST", f"/live/{lj.sid}/talk", {})
-            lj2 = Live(jordan, SIDE, send_audio=False)
-            await lj2.start()
-            st, t = await jordan.req("POST", f"/live/{lj2.sid}/talk", {})
-            tq = TalkSocket(s, jordan, lj2.sid)
-            await tq.open(t["ticket"])
-            await tq.next()
-            await tq.stream(melody(16000, 0.5), stop=False)
-            print("   (talk open, no sound for 45 s; the page keeps pinging)")
-            t_q = time.monotonic()
-            m = None
-            while time.monotonic() - t_q < 55:
-                m = await tq.next(5)
-                if m and m.get("type") == "end":
-                    break
-                await lj2.alive()
-            ck(f"nvr: 45 s without sound ends the talk (talk_silent after {time.monotonic() - t_q:.0f} s), the live view goes on",
-               m and m.get("code") == "talk_silent" and (await lj2.alive())[0] == 200, m)
-            await lj2.close()
-        for sid in (e_row["id"], f_row["id"]):
-            await ws.call({"type": "xenia/revoke", "share_id": sid})
+        ck("no two-way audio: a page saying it talks is not written as talking there",
+           sum(1 for x in lines if x.get("what") == "talk") == 1, [x.get("what") for x in lines][:8])
+        await lg.close()
+        await ws.call({"type": "xenia/revoke", "share_id": e_row["id"]})
 
         if not SKIP_SILENT:
             print("\n8. Silence")

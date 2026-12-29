@@ -5,10 +5,8 @@
 Covers: who may start live video or talk, the rewrite of a watch-only offer, the
 camera's answer check, candidates, the relay (TURN) list, the limits, every
 reason a live view ends, the teardown on a change to the share, and doorbells.
-And talk through Reolink's own connection (reolink_talk.py, via tools/reolink_checks.py):
-the ADPCM encoder decoded back by an independent decoder (and by libsndfile when the
-`soundfile` package is there), the framing bytes, pacing, late audio, the byte cap,
-the adapter's message order and reset, the self-check, and the routing in intercom.py.
+And how talk is routed: only over WebRTC, where Home Assistant's own two-way audio
+works (the Reolink path through the Reolink integration's connection is gone since 1.0.3).
 """
 from __future__ import annotations
 
@@ -554,12 +552,46 @@ for f, mark in (("__init__.py", "# intercom-seam"), ("http.py", "# intercom-seam
     txt = open(os.path.join(PKG, f), encoding="utf-8").read()
     ck(f"seam: {f} marks its intercom lines", mark in txt)
 
-ck("seam: http.py names the page's own host for the talk WebSocket (connect-src)",
-   "connect-src 'self' wss://" in open(os.path.join(PKG, "http.py"), encoding="utf-8").read())
+ck("seam: the share page allows no WebSocket (talk is WebRTC only)",
+   "wss://" not in open(os.path.join(PKG, "http.py"), encoding="utf-8").read())
 
-# ================================================================== 11-15. talk through Reolink's own connection
-import reolink_checks  # noqa: E402  (tools/reolink_checks.py: the encoder, framing, pacing, adapter, routing)
-reolink_checks.run(ck, G, I, _load, PKG)
+# ================================================================== 11. talk goes over WebRTC only
+ck("route: talk + Home Assistant two-way audio -> 'webrtc'", I.talk_path(True, True) == "webrtc")
+ck("route: talk, no two-way audio in Home Assistant -> None (no Talk button)", I.talk_path(True, False) is None)
+ck("route: watch never talks", I.talk_path(False, True) is None and I.talk_path(False, False) is None)
+_lv = I.Live(id="L", share_id="s", entity_id="camera.side_door", access="talk", holder="h", started=0, last=0,
+             path="webrtc")
+ck("route: talk over webrtc lets the offer send sound", _lv.webrtc_talk)
+_lv.speaking = True
+ck("route: the page's microphone on over webrtc is talking", _lv.talking_now)
+_ln = I.Live(id="L1", share_id="s", entity_id="camera.side_door", access="talk", holder="h", started=0, last=0,
+             path=None)
+_ln.speaking = True
+ck("route: talk access on a camera without two-way audio: no sound out, never talking",
+   not _ln.webrtc_talk and not _ln.talking_now)
+ck("route: its offer's audio is rewritten receive-only", dict(I.directions(I.rewrite_offer(
+    "v=0\r\nm=audio 9 X 111\r\na=sendrecv\r\na=msid:s t\r\n", _ln.webrtc_talk)))["audio"] == "recvonly")
+_src = open(os.path.join(PKG, "intercom.py"), encoding="utf-8").read()
+ck("route: the offer rewrite and the answer check use webrtc_talk, not talk",
+   "rewrite_offer(check_offer(body.get(\"offer\")), lv.webrtc_talk)" in _src
+   and "answer_ok(got.get(\"answer\"), lv.webrtc_talk)" in _src)
+ck("route: no talk WebSocket, ticket or stream path is left",
+   all(x not in _src for x in ("_talk_socket", "new_ticket", "TalkRun", "WebSocketResponse", '"stream"', "reolink_talk")))
+ck("route: the live view starts with talk decided by two-way audio, never behind a Reolink NVR",
+   "path = talk_path(acc == G.ACCESS_TALK, _two_way(cam) and not _behind_nvr(hass, eid))" in _src)
+ck("nvr: a Reolink camera reached through an NVR is an NVR channel", I.nvr_channel("reolink", "dev-nvr") is True)
+ck("nvr: a Reolink camera on its own is not", I.nvr_channel("reolink", None) is False and I.nvr_channel("reolink", "") is False)
+ck("nvr: another camera through a hub is not judged by this rule", I.nvr_channel("onvif", "dev-hub") is False)
+ck("nvr: read from Home Assistant's public registries only",
+   "entity_registry as er" in _src and "device_registry as dr" in _src and "runtime_data" not in _src)
+_js = open(os.path.join(PKG, "www", "intercom.js"), encoding="utf-8").read()
+ck("page: Talk is shown only for talk over webrtc", "c.talkBtn.hidden = !(c.sess && c.sess.talk === 'webrtc');" in _js)
+ck("page: says plainly when talking back isn't available", "Talking back isn't available for this camera." in _js)
+ck("page: no WebSocket, worklet or /talk call left",
+   all(x not in _js for x in ("WebSocket", "audioWorklet", "/talk", "intercom-mic")))
+ck("files: reolink_talk.py and intercom-mic.js are gone",
+   not os.path.exists(os.path.join(PKG, "reolink_talk.py"))
+   and not os.path.exists(os.path.join(PKG, "www", "intercom-mic.js")))
 
 # ================================================================== 11. the levels in the .scifx export
 # scifx_home.grants_for: watch, talk and announce each become their own grant, with the

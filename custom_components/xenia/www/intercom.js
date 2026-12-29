@@ -6,19 +6,15 @@
  * Video and sound go between this browser and the camera. The home only passes the
  * set-up messages and decides who may watch or talk; it rewrites the offer of
  * someone who may only watch, so a page cannot talk by changing this file.
- * Talk goes the way the home says when the live view starts (`talk`):
- *   "webrtc"  the microphone is a WebRTC track to the camera;
- *   "stream"  (Reolink, also behind an NVR) the microphone goes to the home as 16 kHz
- *             PCM over a WebSocket (intercom-mic.js), and the home passes it on over
- *             Reolink's own connection. The WebRTC offer then only receives sound.
+ * Talk: when the home says so as the live view starts (`talk: "webrtc"`), the
+ * microphone is a WebRTC track to the camera (Home Assistant's own two-way audio).
+ * Otherwise there is no Talk button.
  * Server text reaches the screen through textContent only. */
 'use strict';
 
 (() => {
   const START_WAIT_MS = 10000;   // no picture by then: back to the still picture
   const FAST_POLL_MS = 1000;     // while connecting, collect the camera's candidates quickly
-  const STOP_WAIT_MS = 4000;     // after Stop talking, the home plays what it has, then closes the socket
-  const HERE = (document.currentScript && document.currentScript.src) ? new URL('.', document.currentScript.src).href : '/xenia-static/';
   const MIC = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
 
   const CSS = `
@@ -82,7 +78,6 @@
     const c = {
       eid, helpers: null, box: null, state: 'idle', sess: null, pc: null, audioTr: null, mic: null,
       talking: false, talkSent: false, queue: [], offered: false, poll: 0, startTimer: 0, missing: 0,
-      talkWs: null, talkCtx: null,
     };
     c.video = h('video', { class: 'ic-video', playsinline: true, autoplay: true, muted: true, hidden: true,
       'aria-label': 'Live video' });
@@ -124,7 +119,7 @@
     if (c.helpers && c.helpers.img) c.helpers.img.hidden = c.state === 'live' || !c.helpers.img.src;
     c.liveBtn.hidden = live;
     c.row.hidden = c.state !== 'live';
-    c.talkBtn.hidden = !(c.sess && c.sess.talk);
+    c.talkBtn.hidden = !(c.sess && c.sess.talk === 'webrtc');
     c.soundBtn.textContent = c.video.muted ? 'Sound on' : 'Sound off';
     c.soundBtn.setAttribute('aria-pressed', String(!c.video.muted));
     c.soundBtn.classList.toggle('on', !c.video.muted);
@@ -166,7 +161,6 @@
     pc.addTransceiver('video', { direction: 'recvonly' });
     // With talk, the microphone's place is set up now and filled when Talk is pressed
     // (replaceTrack: no new offer, which iPhone Safari handles well).
-    // ("stream": the microphone goes another way, so this live view only receives sound.)
     c.audioTr = pc.addTransceiver('audio', { direction: c.sess.talk === 'webrtc' ? 'sendrecv' : 'recvonly' });
     const stream = new MediaStream();
     pc.ontrack = (ev) => {
@@ -217,8 +211,8 @@
     note(c, '');
     const dot = h('span', { class: 'ic-live-dot', 'aria-hidden': 'true' });
     if (c.helpers && c.helpers.note) c.helpers.note.replaceChildren(dot, document.createTextNode('Live'));
-    if (c.sess && c.sess.may_talk && !c.sess.talk) hint(c, 'This camera has no speaker to talk through.');
-    else if (c.sess && c.sess.talk && !canTalkHere()) hint(c, 'Talking needs a secure (https) address.');
+    if (c.sess && c.sess.may_talk && c.sess.talk !== 'webrtc') hint(c, "Talking back isn't available for this camera.");
+    else if (c.sess && c.sess.talk === 'webrtc' && !canTalkHere()) hint(c, 'Talking needs a secure (https) address.');
     schedulePoll(c, ((c.sess && c.sess.ping_s) || 20) * 1000);
   }
 
@@ -266,7 +260,6 @@
   function teardown(c) {
     clearTimeout(c.poll);
     clearTimeout(c.startTimer);
-    endStream(c, false);
     if (c.mic) { for (const t of c.mic.getTracks()) t.stop(); c.mic = null; }
     c.talking = false;
     if (c.pc) { try { c.pc.close(); } catch { /* closed */ } c.pc = null; }
@@ -310,8 +303,7 @@
   }
 
   async function talk(c) {
-    if (c.sess && c.sess.talk === 'stream') return talkStream(c);
-    if (!c.sess || !c.sess.talk || !c.audioTr) return;
+    if (!c.sess || c.sess.talk !== 'webrtc' || !c.audioTr) return;
     if (c.talking) {
       c.talking = false;
       try { await c.audioTr.sender.replaceTrack(null); } catch { /* closed */ }
@@ -342,116 +334,6 @@
     c.video.play().catch(() => {});
     paint(c);
     alive(c);                         // the home hears at once that the microphone is on
-  }
-
-  // ------------------------------------------------------------ talk over the home ("stream")
-  const stopTracks = (m) => { if (m) for (const t of m.getTracks()) t.stop(); };
-
-  // Stops the microphone; `tell`: ask the home to play what it has and then close.
-  function endStream(c, tell) {
-    const ws = c.talkWs;
-    c.talkWs = null;
-    if (ws) {
-      try {
-        if (tell && ws.readyState === 1) {
-          ws.send('stop');
-          setTimeout(() => { try { ws.close(); } catch { /* closed */ } }, STOP_WAIT_MS);
-        } else ws.close();
-      } catch { /* closed */ }
-    }
-    if (c.talkCtx) { try { c.talkCtx.close(); } catch { /* closed */ } c.talkCtx = null; }
-    if (c.sess && c.sess.talk === 'stream') { stopTracks(c.mic); c.mic = null; }
-    if (c.talking && c.sess && c.sess.talk === 'stream') { c.talking = false; paint(c); }
-  }
-
-  async function micGraph(ctx, mic) {
-    let src;
-    try {
-      src = ctx.createMediaStreamSource(mic);
-    } catch {
-      // Firefox will not mix a 16 kHz context with a 48 kHz microphone: resample in the worklet.
-      try { ctx.close(); } catch { /* closed */ }
-      ctx = new AudioContext();
-      src = ctx.createMediaStreamSource(mic);
-    }
-    await ctx.audioWorklet.addModule(HERE + 'intercom-mic.js');
-    const node = new AudioWorkletNode(ctx, 'xenia-mic', { processorOptions: { rate: 16000 }, numberOfInputs: 1,
-      numberOfOutputs: 1, channelCount: 1 });
-    const mute = ctx.createGain();
-    mute.gain.value = 0;
-    src.connect(node);
-    node.connect(mute).connect(ctx.destination);   // some browsers only run a node that reaches the speakers
-    if (ctx.state === 'suspended') await ctx.resume();
-    return { ctx, node };
-  }
-
-  async function talkStream(c) {
-    if (c.talking) { endStream(c, true); return; }
-    if (!canTalkHere()) { hint(c, 'Talking needs a secure (https) address.'); return; }
-    if (!window.AudioWorkletNode || !window.WebSocket || !window.AudioContext) {
-      hint(c, 'Talking does not work in this browser.');
-      return;
-    }
-    hint(c, '');
-    const sess = c.sess;
-    // Made inside the tap, so iPhone Safari lets it run.
-    let ctx;
-    try { ctx = new AudioContext({ sampleRate: 16000 }); } catch { ctx = new AudioContext(); }
-    c.talkCtx = ctx;
-    c.talking = true;
-    paint(c);
-    const gone = () => c.sess !== sess || !c.talking;
-    let mic;
-    try {
-      mic = await navigator.mediaDevices.getUserMedia({ audio: MIC });
-    } catch {
-      endStream(c, false);
-      hint(c, 'The microphone was not allowed. Allow it for this page and try again.');
-      return;
-    }
-    if (gone()) { stopTracks(mic); return; }
-    c.mic = mic;
-    const r = await post(c.helpers, `/live/${encodeURIComponent(sess.session)}/talk`, {});
-    if (gone()) return;
-    if (r.status !== 200 || !r.body.ok || typeof r.body.ticket !== 'string') {
-      endStream(c, false);
-      hint(c, r.net ? 'No connection.' : sayOf(r, 'Talking did not start.'));
-      return;
-    }
-    let graph;
-    try {
-      graph = await micGraph(ctx, mic);
-    } catch {
-      endStream(c, false);
-      hint(c, 'Talking does not work in this browser.');
-      return;
-    }
-    if (gone()) { try { graph.ctx.close(); } catch { /* closed */ } return; }
-    c.talkCtx = graph.ctx;
-    const u = new URL(c.helpers.url(`/live/${encodeURIComponent(sess.session)}/talk`), location.href);
-    u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(u.href);
-    ws.binaryType = 'arraybuffer';
-    c.talkWs = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ ticket: r.body.ticket }));
-    graph.node.port.onmessage = (ev) => {
-      // Behind by more than about a second (a slow network): drop rather than pile up.
-      if (c.talkWs === ws && ws.readyState === 1 && ws.bufferedAmount < 32000) ws.send(ev.data);
-    };
-    ws.onmessage = (ev) => {
-      if (c.talkWs !== ws || typeof ev.data !== 'string') return;
-      let m = null;
-      try { m = JSON.parse(ev.data); } catch { return; }
-      if (m && m.type === 'end') {
-        endStream(c, false);
-        if (m.code && m.code !== 'stopped' && typeof m.say === 'string' && m.say) hint(c, m.say);
-      }
-    };
-    ws.onclose = () => { if (c.talkWs === ws) endStream(c, false); };
-    c.video.muted = false;            // to hear the answer
-    c.video.play().catch(() => {});
-    paint(c);
-    if (!c.talkSent) alive(c);        // the home writes that the microphone was used
   }
 
   // ------------------------------------------------------------ the doorbell

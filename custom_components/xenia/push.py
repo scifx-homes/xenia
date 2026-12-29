@@ -648,11 +648,13 @@ class Push:
             if not rec.get("link") and share is not None:
                 rec["link"] = link_tag(share)
         self.site = d.get("site")
+        # Key work (reading the key, or making one at first start) runs in the executor,
+        # never on the event loop.
         try:
-            self.key = private_from(unb64u(d["vapid"]))
+            self.key = await self.hass.async_add_executor_job(private_from, unb64u(d["vapid"]))
             self.secret = unb64u(d["secret"])
         except (KeyError, ValueError, TypeError):
-            self.key, self.secret = new_private(), secrets.token_bytes(32)
+            self.key, self.secret = await self.hass.async_add_executor_job(new_private), secrets.token_bytes(32)
             await self.store.async_save(self._data())
             _LOGGER.info("Xenia: made this home's notification key")
 
@@ -798,7 +800,7 @@ class Push:
         self.hass.async_create_background_task(self._send_all(share.id, msg, recs), "xenia push")
         return True
 
-    def _token(self, aud: str) -> str:
+    async def _token(self, aud: str) -> str:
         tok, made = self.jwts.get(aud, (None, 0.0))
         if tok is None or time.time() - made > JWT_REUSE_S:
             from .ws import base_urls
@@ -806,7 +808,8 @@ class Push:
                 ext = base_urls(self.hass).get("external")
             except Exception:  # noqa: BLE001
                 ext = None
-            tok = vapid_jwt(self.key, aud, subject_for(ext))
+            # Signing runs in the executor, never on the event loop.
+            tok = await self.hass.async_add_executor_job(vapid_jwt, self.key, aud, subject_for(ext))
             self.jwts[aud] = (tok, time.time())
         return tok
 
@@ -833,10 +836,14 @@ class Push:
         import aiohttp
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
         try:
-            body = encrypt(plain_bytes, unb64u(rec["p256dh"]), unb64u(rec["auth"]), pad_to=PAD_TO)
+            # A new key, the key exchange and the encryption, for each phone: in the executor,
+            # never on the event loop.
+            body = await self.hass.async_add_executor_job(
+                _seal, plain_bytes, unb64u(rec["p256dh"]), unb64u(rec["auth"]))
+            token = await self._token(audience(rec["endpoint"]))
             headers = {"TTL": str(TTL.get(kind, 600)), "Urgency": URGENCY.get(kind, "normal"),
                        "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream",
-                       "Authorization": vapid_header(self.key, self._token(audience(rec["endpoint"])))}
+                       "Authorization": vapid_header(self.key, token)}
             if kind == "ring":
                 headers["Topic"] = "ring"
             session = async_get_clientsession(self.hass)
@@ -898,6 +905,11 @@ class Push:
 
     def tag(self, share_id: str) -> str:
         return manifest_tag(self.secret, share_id)
+
+
+def _seal(plain_bytes: bytes, ua_public: bytes, auth_secret: bytes) -> bytes:
+    """encrypt() for one phone, padded: what Push._deliver runs in the executor."""
+    return encrypt(plain_bytes, ua_public, auth_secret, pad_to=PAD_TO)
 
 
 def get(hass: Any) -> Optional[Push]:

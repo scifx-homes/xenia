@@ -402,7 +402,6 @@ class LinkRuntime:
         self.states: dict[str, dict] = {}      # stable key -> projected entity
         self.layout: list[dict] = []
         self.view: Optional[dict] = None       # the owner's dashboard view, cut to the share
-        self.view_full: Optional[dict] = None  # the same with HACS cards, when the owner offers them
         self.info: dict = {}
         self.status = "connecting"
         self.updated: Optional[float] = None    # last time anything arrived from the other home
@@ -590,7 +589,7 @@ class LinkRuntime:
         layout = body.get("layout")
         self.layout = layout[:MAX_ITEMS] if isinstance(layout, list) and len(json.dumps(layout)) <= 200_000 else []
         self.view = V.sane_view(body.get("view"))
-        self.view_full = V.sane_view(body.get("view_full"))
+        # A "view_full" (HACS cards) from a home on Xenia 1.0.2 or older is not read.
         was_co = bool(self.info.get("co_owner"))
         self.info.update(_info(body))
         self._co_owner_check(was_co)

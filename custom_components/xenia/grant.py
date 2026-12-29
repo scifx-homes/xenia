@@ -292,10 +292,8 @@ class Share:
     # open; everything after needs it. Not signed, like sessions: it only
     # narrows what the link allows.
     passes: dict = field(default_factory=dict)
-    # The owner lets receiving homes have this view's HACS cards (they can run
-    # code in the receiving browser; the receiving home must also say yes).
-    # Not signed: it changes how the view looks, never what can be reached.
-    allow_custom: bool = False
+    # (Xenia 1.0.2 and older stored "allow_custom", the HACS cards option, here.
+    # It is gone: from_dict drops it, so such a share loads and works as if it were off.)
     # Narrower kinds of share. Each is signed when set.
     opens_on: dict = field(default_factory=dict)   # {"entity_id", "state", "label"}: control only while true
     presence: Optional[str] = None                 # "zone": people and trackers as home / away / a zone
@@ -1821,7 +1819,7 @@ def again_from(old: Share, label: str, t: Optional[float] = None,
               max_uses=old.max_uses, layout=json.loads(json.dumps(old.layout or [])),
               source=dict(old.source) if isinstance(old.source, dict) else None,
               auth=bool(old.auth), public=bool(old.public), limits=dict(old.limits or {}),
-              allow_custom=bool(old.allow_custom), opens_on=dict(old.opens_on or {}), presence=old.presence,
+              opens_on=dict(old.opens_on or {}), presence=old.presence,
               stats_only=dict(old.stats_only or {}),
               credentials=[dict(c, id=new_id("c")) for c in (old.credentials or [])],
               home_only=bool(old.home_only), address=dict(old.address or {}),
@@ -1944,7 +1942,7 @@ def preset_from(share: Share, name: str, t: Optional[float] = None) -> dict:
             "dur": dur, "max_uses": share.max_uses, "auth": bool(share.auth), "windows": wins,
             "public": bool(share.public), "limits": dict(share.limits or {}),
             "history": dict(share.history) if (share.history or {}).get("hours") else {},
-            "allow_custom": bool(share.allow_custom), "opens_on": dict(share.opens_on or {}),
+            "opens_on": dict(share.opens_on or {}),
             "presence": share.presence, "stats_only": dict(share.stats_only or {}),
             "credentials": [dict(c) for c in (share.credentials or [])],
             "home_only": bool(share.home_only), "address": dict(share.address or {})}
@@ -1982,7 +1980,7 @@ def share_from_preset(p: dict, label: str, person: Optional[str], t: Optional[fl
               until=until, max_uses=p.get("max_uses"), layout=json.loads(json.dumps(p.get("layout") or [])),
               source=p.get("source") if isinstance(p.get("source"), dict) else None,
               auth=bool(p.get("auth")), limits=clean_limits(p.get("limits")),
-              history=clean_history(p.get("history")), allow_custom=bool(p.get("allow_custom")),
+              history=clean_history(p.get("history")),
               home_only=bool(p.get("home_only")), address=clean_address(p.get("address")))
     if p.get("public"):
         make_public(s, p.get("limits"))
