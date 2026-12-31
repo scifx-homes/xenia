@@ -9,6 +9,7 @@
 'use strict';
 
 (() => {
+  const tr = window.XeniaI18n.t;   // the words, in the reader's language (i18n.js)
   // Read now: share.js may rewrite the address (it puts the #k= secret back).
   const START = new URLSearchParams(location.search);
   let pendingRing = START.get('xn') === 'ring' ? (START.get('c') || '') : null;
@@ -115,36 +116,36 @@
   // ------------------------------------------------------------ the box
   function paint() {
     if (!S.box) return;
-    const kids = [h('h3', { text: 'Notifications' })];
+    const kids = [h('h3', { text: tr("page_push.notifications") })];
     const info = S.info || {};
     const list = Array.isArray(info.kinds) && info.kinds.length
       ? h('ul', { class: 'push-list' }, info.kinds.slice(0, 12).map((k) => h('li', { text: String(k) }))) : null;
     switch (S.state) {
       case 'insecure':
-        kids.push(h('p', { class: 'push-say', text: 'Notifications need a secure (https) address.' }));
+        kids.push(h('p', { class: 'push-say', text: tr("page_push.notifications_need_a_secure_https_address") }));
         break;
       case 'ios':
-        kids.push(h('p', { class: 'push-say', text: 'On iPhone, notifications work from the Home Screen:' }),
+        kids.push(h('p', { class: 'push-say', text: tr("page_push.on_iphone_notifications_work_from_the") }),
           h('ol', { class: 'push-steps' },
-            h('li', { text: 'Tap Share, then Add to Home Screen.' }),
-            h('li', { text: 'Open it from your Home Screen and tap Notify me there.' })));
+            h('li', { text: tr("page_push.tap_share_then_add_to_home") }),
+            h('li', { text: tr("page_push.open_it_from_your_home_screen") })));
         break;
       case 'unsupported':
-        kids.push(h('p', { class: 'push-say', text: 'This browser can’t show notifications from this page.' }));
+        kids.push(h('p', { class: 'push-say', text: tr("page_push.this_browser_can_t_show_notifications") }));
         break;
       case 'denied':
-        kids.push(h('p', { class: 'push-say', text: 'Notifications are blocked for this page. Allow them in the browser’s settings, then reload.' }));
+        kids.push(h('p', { class: 'push-say', text: tr("page_push.notifications_are_blocked_for_this_page") }));
         break;
       case 'on':
-        kids.push(h('p', { class: 'push-say', text: 'On for this device. You’ll be told:' }), list,
-          h('button', { type: 'button', class: 'btn' + (S.busy ? ' busy' : ''), text: 'Stop notifications', onclick: turnOff, disabled: S.busy }));
+        kids.push(h('p', { class: 'push-say', text: tr("page_push.on_for_this_device_you_ll") }), list,
+          h('button', { type: 'button', class: 'btn' + (S.busy ? ' busy' : ''), text: tr("page_push.stop_notifications"), onclick: turnOff, disabled: S.busy }));
         break;
       case 'off':
-        kids.push(h('p', { class: 'push-say', text: list ? 'Get a notification on this device for:' : 'Get a notification on this device from this share.' }), list,
-          h('button', { type: 'button', class: 'btn primary' + (S.busy ? ' busy' : ''), text: 'Notify me', onclick: turnOn, disabled: S.busy }));
+        kids.push(h('p', { class: 'push-say', text: list ? tr("page_push.get_a_notification_on_this_device") : tr("page_push.get_a_notification_on_this_device_2") }), list,
+          h('button', { type: 'button', class: 'btn primary' + (S.busy ? ' busy' : ''), text: tr("page_push.notify_me"), onclick: turnOn, disabled: S.busy }));
         break;
       default:
-        kids.push(h('p', { class: 'push-say', text: 'Checking…' }));
+        kids.push(h('p', { class: 'push-say', text: tr("page_push.checking") }));
     }
     if (S.err) kids.push(h('p', { class: 'push-err', role: 'alert', text: S.err }));
     S.box.replaceChildren(...kids);
@@ -188,11 +189,11 @@
         S.state = 'on';
         if (Array.isArray(r.body.kinds)) S.info.kinds = r.body.kinds;
       } else {
-        S.err = r.net ? 'No connection. Try again.' : (typeof r.body.say === 'string' && r.body.say) || 'Notifications could not be turned on.';
+        S.err = r.net ? tr("page_push.no_connection_try_again") : (typeof r.body.say === 'string' && r.body.say) || tr("page_push.notifications_could_not_be_turned_on");
         if (r.status === 400) { try { await sub.unsubscribe(); } catch { /* ignore */ } }
       }
     } catch {
-      S.err = 'This browser did not allow notifications here.';
+      S.err = tr("page_push.this_browser_did_not_allow_notifications");
     } finally {
       S.busy = false;
       paint();
@@ -208,7 +209,7 @@
       const sub = await currentSub();
       if (sub) {
         const r = await post({ op: 'off', endpoint: sub.endpoint });
-        if (r.net) { S.err = 'No connection. Try again.'; return; }
+        if (r.net) { S.err = tr("page_push.no_connection_try_again"); return; }
         try { await sub.unsubscribe(); } catch { /* the home has stopped anyway */ }
       }
       S.state = 'off';
@@ -278,7 +279,7 @@
       S.helpers = helpers;
       S.label = info && typeof info.label === 'string' ? info.label : '';
       addStyle();
-      if (!S.box) S.box = h('section', { class: 'tile push-box', 'aria-label': 'Notifications' });
+      if (!S.box) S.box = h('section', { class: 'tile push-box', 'aria-label': tr("page_push.notifications") });
       const cards = app.querySelector('.cards') || app;
       cards.append(S.box);
       paint();

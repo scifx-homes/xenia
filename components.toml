@@ -22,6 +22,13 @@ paths = ["custom_components/xenia/__init__.py", "custom_components/xenia/const.p
          "custom_components/xenia/strings.json", "custom_components/xenia/translations/**",
          "custom_components/xenia/brand/**"]
 
+[component.words]
+status = "shipped"
+what = "The words on screen in the reader's language: the panel's and the phone page's words (www/i18n/), tr(), the page's language, how to translate."
+paths = ["custom_components/xenia/i18n.py", "custom_components/xenia/www/i18n.js", "custom_components/xenia/www/i18n/**",
+         "tools/check_i18n.py", "tools/check_i18n.mjs", "tools/i18n_scan.py", "tools/mutate_i18n.py", "tools/node_www.mjs",
+         "tools/i18n_test/**", "docs/TRANSLATING.md"]
+
 [component.format]
 status = "shipped"
 what = ".scifx on disk: home.scifx (identity with the key-derived authority, description, permissions, history, seal), records, schemas, signed answers about its scifx ids."

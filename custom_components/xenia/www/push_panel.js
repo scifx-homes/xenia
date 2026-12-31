@@ -4,6 +4,8 @@
  * the owner's alerts (a device in the share + a condition + when + optional
  * words), and "Send a test". Everything goes through xenia/push_* commands. */
 
+const tr = globalThis.XeniaI18n.t;      // panel.js loaded the words (i18n.js) before this
+const lazy = globalThis.XeniaI18n.lazy;
 const state = new Map();   // share id -> { info, err, note, draft }
 
 function el(tag, attrs, ...kids) {
@@ -23,24 +25,24 @@ function el(tag, attrs, ...kids) {
   return e;
 }
 
-const AFTER_SAY = { 0: "right away", 300: "after 5 min", 900: "after 15 min", 3600: "after 1 hour" };
+const AFTER_SAY = lazy(() => ({ 0: tr("push.right_away"), 300: tr("push.after_5_min"), 900: tr("push.after_15_min"), 3600: tr("push.after_1_hour") }));
 // panel.js's own errText (it never answers "[object Object]"); the fallback is for a panel.js
 // older than this file, which never ships together with it but costs nothing to guard.
 const errText = (e) => (globalThis.__xeniaErrText ? globalThis.__xeniaErrText(e)
-  : (e && typeof e.message === "string" && e.message) || "Something went wrong. Details are in the Home Assistant log.");
+  : (e && typeof e.message === "string" && e.message) || tr("push.something_went_wrong_details_are_in"));
 
 function devicesLine(info) {
   const d = info.devices || [];
-  if (!d.length) return "No device has notifications on yet. Holders turn them on with Notify me on the page.";
-  const parts = d.map((x) => `${x.who || "Without sign-in"}: ${x.devices === 1 ? "1 device" : `${x.devices} devices`}`);
-  return `On for ${parts.join(" · ")}.`;
+  if (!d.length) return tr("push.no_device_has_notifications_on_yet");
+  const parts = d.map((x) => `${x.who || tr("push.without_sign_in")}: ${x.devices === 1 ? tr("push.n1_device") : tr("push.devices_devices", { devices: x.devices })}`);
+  return tr("push.on_for_join", { list: parts.join(" · ") });
 }
 
 function ruleLine(info, r) {
   const c = (info.choices || []).find((x) => x.entity_id === r.entity_id);
-  const name = c ? c.name : "A device";
+  const name = c ? c.name : tr("push.a_device");
   const bits = [name, (info.conditions || {})[r.when] || r.when];
-  if (r.after) bits.push(AFTER_SAY[r.after] || "");
+  if (r.after) bits.push(AFTER_SAY()[r.after] || "");
   return bits.join(" · ") + (r.text ? ` · “${r.text}”` : "");
 }
 
@@ -71,59 +73,59 @@ async function save(panel, s, box, rules) {
 function fill(panel, s, box) {
   const st = state.get(s.id) || {};
   const info = st.info;
-  const kids = [el("b", { text: "Notifications" })];
+  const kids = [el("b", { text: tr("push.notifications") })];
   if (!info) {
-    kids.push(el("div", { class: st.err ? "failure" : "muted", text: st.err || "Loading…" }));
+    kids.push(el("div", { class: st.err ? "failure" : "muted", text: st.err || tr("push.loading") }));
     box.replaceChildren(...kids);
     return;
   }
   if (!info.allowed) {
-    kids.push(el("p", { class: "muted small", text: "A public link has no notifications." }));
+    kids.push(el("p", { class: "muted small", text: tr("push.a_public_link_has_no_notifications") }));
     box.replaceChildren(...kids);
     return;
   }
   kids.push(el("p", { class: "muted small", text: devicesLine(info) }));
-  kids.push(el("p", { class: "muted small", text: "They get the doorbell (when this share can watch that door live), the alerts below, and a reminder an hour before the share ends." }));
+  kids.push(el("p", { class: "muted small", text: tr("push.they_get_the_doorbell_when_this") }));
 
   const rules = info.rules || [];
   const ul = el("ul", { class: "plist" });
   for (const r of rules) {
     ul.appendChild(el("li", null, el("div", { class: "who", text: ruleLine(info, r) }),
-      el("button", { class: "btn danger", text: "Remove", "data-fk": `${s.id}:pushrm:${r.id}`,
+      el("button", { class: "btn danger", text: tr("push.remove"), "data-fk": `${s.id}:pushrm:${r.id}`,
         onclick: () => save(panel, s, box, rules.filter((x) => x.id !== r.id)) })));
   }
   if (rules.length) kids.push(ul);
 
   const choices = info.choices || [];
   if (!choices.length) {
-    kids.push(el("p", { class: "muted small", text: "Nothing in this share can raise an alert (lights, switches, doors, locks, alarms can)." }));
+    kids.push(el("p", { class: "muted small", text: tr("push.nothing_in_this_share_can_raise") }));
   } else if (rules.length < 10) {
     const draft = st.draft || (st.draft = { entity_id: choices[0].entity_id, when: choices[0].when[0], after: 0, text: "" });
     const cur = choices.find((c) => c.entity_id === draft.entity_id) || choices[0];
     if (!cur.when.includes(draft.when)) draft.when = cur.when[0];
-    const devSel = el("select", { "aria-label": "Device", style: "flex: 0 1 auto; width: auto; max-width: 100%", "data-fk": `${s.id}:pushdev`,
+    const devSel = el("select", { "aria-label": tr("push.device"), style: "flex: 0 1 auto; width: auto; max-width: 100%", "data-fk": `${s.id}:pushdev`,
       onchange: (ev) => { draft.entity_id = ev.target.value; fill(panel, s, box); } },
     choices.map((c) => el("option", { value: c.entity_id, text: c.name, selected: c.entity_id === draft.entity_id })));
-    const whenSel = el("select", { "aria-label": "Condition", style: "flex: 0 1 auto; width: auto; max-width: 100%", "data-fk": `${s.id}:pushwhen`,
+    const whenSel = el("select", { "aria-label": tr("push.condition"), style: "flex: 0 1 auto; width: auto; max-width: 100%", "data-fk": `${s.id}:pushwhen`,
       onchange: (ev) => { draft.when = ev.target.value; fill(panel, s, box); } },
     cur.when.map((w) => el("option", { value: w, text: (info.conditions || {})[w] || w, selected: w === draft.when })));
-    const afterSel = draft.when === "alarm" ? null : el("select", { "aria-label": "When to tell", style: "flex: 0 1 auto; width: auto; max-width: 100%", "data-fk": `${s.id}:pushafter`,
+    const afterSel = draft.when === "alarm" ? null : el("select", { "aria-label": tr("push.when_to_tell"), style: "flex: 0 1 auto; width: auto; max-width: 100%", "data-fk": `${s.id}:pushafter`,
       onchange: (ev) => { draft.after = Number(ev.target.value); } },
-    (info.afters || [0]).map((a) => el("option", { value: String(a), text: AFTER_SAY[a] || `${a} s`, selected: a === draft.after })));
-    const textIn = el("input", { type: "text", maxlength: "80", value: draft.text, placeholder: "Text (optional), e.g. Garage left open",
-      "aria-label": "Text of the notification (optional)", "data-fk": `${s.id}:pushtext`,
+    (info.afters || [0]).map((a) => el("option", { value: String(a), text: AFTER_SAY()[a] || `${a} s`, selected: a === draft.after })));
+    const textIn = el("input", { type: "text", maxlength: "80", value: draft.text, placeholder: tr("push.text_optional_e_g_garage_left"),
+      "aria-label": tr("push.text_of_the_notification_optional"), "data-fk": `${s.id}:pushtext`,
       oninput: (ev) => { draft.text = ev.target.value; } });
-    const add = el("button", { class: "btn", text: "Add alert", "data-fk": `${s.id}:pushadd`,
+    const add = el("button", { class: "btn", text: tr("push.add_alert"), "data-fk": `${s.id}:pushadd`,
       onclick: () => save(panel, s, box, [...rules, { entity_id: draft.entity_id, when: draft.when,
         after: draft.when === "alarm" ? 0 : draft.after, text: draft.text.trim() || null }]) });
     kids.push(el("div", { class: "addrow" }, devSel, whenSel, afterSel, textIn, add));
   }
-  const test = el("button", { class: "btn", text: "Send a test", "data-fk": `${s.id}:pushtest` });
+  const test = el("button", { class: "btn", text: tr("push.send_a_test"), "data-fk": `${s.id}:pushtest` });
   test.addEventListener("click", async () => {
     test.disabled = true;
     try {
       const r = await panel._ws({ type: "xenia/push_test", share_id: s.id });
-      st.note = r.queued ? `Test sent to ${r.queued === 1 ? "1 device" : `${r.queued} devices`}.` : "No device can be told right now.";
+      st.note = r.queued ? tr("push.test_sent_to_queued", { queued: r.queued === 1 ? tr("push.n1_device") : tr("push.queued_devices", { queued: r.queued }) }) : tr("push.no_device_can_be_told_right");
     } catch (e) {
       st.note = errText(e);
     }

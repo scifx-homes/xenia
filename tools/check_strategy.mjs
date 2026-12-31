@@ -9,15 +9,9 @@ import { fileURLToPath, pathToFileURL } from "url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const recv = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 
-const reg = {};
-globalThis.HTMLElement = class {};
-globalThis.window = globalThis;
-globalThis.customElements = {
-  get: (n) => reg[n],
-  define: (n, c) => { reg[n] = c; },
-  // Home Assistant has started
-  whenDefined: (n) => (n === "home-assistant" ? Promise.resolve() : new Promise(() => {})),
-};
+import { setup } from "./node_www.mjs";
+// Home Assistant has started
+const reg = setup();
 await import(pathToFileURL(path.join(here, "..", "custom_components", "xenia", "www", "strategy.js")).href);
 const S = globalThis.__xeniaStrategy;
 const out = await S.generate({ callWS: async () => recv });

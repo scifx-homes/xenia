@@ -9,7 +9,8 @@
    may still say what older versions stored.
 3. The sign-in code in the Configure dialog is a password field.
 4. The blocking calls run in the executor: the clip's file check, the PyAV import,
-   the notification key (made or read) and each phone's encryption and signing.
+   the notification key (made or read), each phone's encryption and signing,
+   and the Wi-Fi QR code (1.0.4).
 """
 from __future__ import annotations
 
@@ -252,6 +253,9 @@ ck("push: the stored key read back (private_from) runs in the executor",
    passed_to_executor(pu, "private_from") and not calls(pu, "private_from"))
 ck("push: the VAPID signature (vapid_jwt) runs in the executor",
    passed_to_executor(pu, "vapid_jwt") and not calls(pu, "vapid_jwt"))
+ht = ast.parse(read(PKG, "http.py"))
+ck("http: the Wi-Fi QR code (_qr_svg: PyQRCode import and drawing) runs in the executor",
+   passed_to_executor(ht, "_qr_svg") and not calls(ht, "_qr_svg"))
 
 print("\n  %d of %d" % (sum(results), len(results)))
 sys.exit(0 if all(results) else 1)

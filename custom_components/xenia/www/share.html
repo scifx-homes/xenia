@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -16,6 +16,8 @@
 <title>Xenia</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111111'/%3E%3Cg transform='translate(5.5 3) scale(.13)' fill='none' stroke='white' stroke-width='14' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M20 8H12Q8 8 8 12V92L2 100L8 108V188Q8 192 12 192H20M140 8H148Q152 8 152 12V92L158 100L152 108V188Q152 192 148 192H140M62 82L98 118M98 82L62 118'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="/xenia-static/share.css">
+<!-- the words, in the reader's language (i18n.js reads them from #xenia-words, which the home adds) -->
+<script src="/xenia-static/i18n.js" defer></script>
 <!-- intercom-seam: live video, talk and the doorbell; before share.js, which calls into it -->
 <script src="/xenia-static/intercom.js" defer></script>
 <!-- push-seam: notifications ("Notify me"); before share.js, which calls into it -->
@@ -27,7 +29,7 @@
 <body>
 <div class="wrap">
   <main id="app" aria-busy="true" aria-live="polite">
-    <div class="skeleton" aria-label="Loading">
+    <div class="skeleton" aria-label="{{page_html.loading}}">
       <div class="sk sk-title"></div>
       <div class="sk sk-line"></div>
       <div class="sk sk-pill"></div>
@@ -35,19 +37,19 @@
       <div class="sk sk-card"></div>
       <div class="sk sk-card short"></div>
     </div>
-    <noscript><p class="noscript">This page needs JavaScript to show the shared devices.</p></noscript>
+    <noscript><p class="noscript">{{page_html.needs_javascript}}</p></noscript>
   </main>
-  <footer class="foot">Shared with Xenia · only what the owner chose is visible · the owner can turn this off at any time</footer>
+  <footer class="foot">{{page_html.footer}}</footer>
 </div>
 
-<div id="net" class="net" role="status" hidden><span class="net-dot" aria-hidden="true"></span><span>Reconnecting…</span></div>
+<div id="net" class="net" role="status" hidden><span class="net-dot" aria-hidden="true"></span><span>{{page_html.reconnecting}}</span></div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <dialog id="confirm" class="dlg" aria-labelledby="confirm-q" aria-describedby="confirm-note">
   <h2 id="confirm-q" class="dlg-q"></h2>
   <p id="confirm-note" class="dlg-note"></p>
   <div class="dlg-actions">
-    <button type="button" id="confirm-no" class="btn">Cancel</button>
+    <button type="button" id="confirm-no" class="btn">{{page_html.cancel}}</button>
     <button type="button" id="confirm-yes" class="btn primary"></button>
   </div>
 </dialog>

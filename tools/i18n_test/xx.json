@@ -1,0 +1,32 @@
+{
+  "common": {
+    "lost_the_connection_to_home_assistant": "[xx] The connection to Home Assistant is gone.",
+    "could_not_load_your_shares": "[xx] Your shares did not load",
+    "shared_by_me": "[xx] Mine",
+    "n_hours": {
+      "one": "[xx] one hour ({n})",
+      "few": "[xx] a few hours ({n})",
+      "other": "[xx] {n} hours"
+    },
+    "new_share": "[xx] New"
+  },
+  "dashboard": {
+    "from": "[xx] From",
+    "see_only_n_shared": "[xx] {n} shared, see only"
+  },
+  "page_html": {
+    "footer": "[xx] Shared with Xenia"
+  },
+  "page": {
+    "paused_note": "[xx] paused",
+    "on": "[xx] On",
+    "off": "[xx] Off",
+    "on_max": "[xx] On · {max}%"
+  },
+  "page_announce": {
+    "typed_messages_only": {
+      "one": "[xx] {names}: typed only (one)",
+      "other": "[xx] {names}: typed only"
+    }
+  }
+}

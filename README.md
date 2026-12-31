@@ -160,6 +160,8 @@ python tools/check_activity.py       # the Activity tab, no Home Assistant neede
 python tools/check_visitors.py       # the person sensors, no Home Assistant needed
 python tools/check_reach.py          # "Can people reach you?" against stand-in homes on 127.0.0.1
 python tools/check_errors.py         # error text in the panel is always words (needs node), no Home Assistant needed
+python tools/check_i18n.py           # 68 checks: the words are all in www/i18n/en.json, languages match it (needs node)
+python tools/mutate_i18n.py          # 31 mutants: each of those checks can fail
 python tools/e2e_bring_back.py --restart  # 154 checks: extend, share again, new links, link address, ready-made
 python tools/e2e_xenia.py --restart  # 381 checks on two real Home Assistants
 python tools/e2e_two_house.py --restart  # 86 checks: two homes over a cable the test can cut
@@ -173,7 +175,7 @@ python tools/e2e_visitors.py <url> <config>     # 34 checks: the person sensors 
 python tools/check_scifx.py <config>  # a home's .scifx against the format's definitions
 ```
 
-These suites run on every change. To send a change, see [CONTRIBUTING.md](CONTRIBUTING.md); to report a security problem privately, see [SECURITY.md](SECURITY.md).
+These suites run on every change. To send a change, see [CONTRIBUTING.md](CONTRIBUTING.md); to translate Xenia, see [docs/TRANSLATING.md](docs/TRANSLATING.md); to report a security problem privately, see [SECURITY.md](SECURITY.md).
 
 ## Licence
 

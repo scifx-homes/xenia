@@ -7,6 +7,17 @@
  * or the user is put on screen with textContent, never as markup.
  */
 
+/* ===================================================================== words
+ * Every word on screen is in i18n/<language>.json, looked up with tr(key, vars)
+ * (i18n.js; docs/TRANSLATING.md). English and the language Home Assistant shows
+ * (the page's lang) are loaded before anything is drawn; hass.language decides. */
+const VERSION_Q = new URL(import.meta.url).search;      // ?v=<version>: new words with a new Xenia
+await import(new URL(`./i18n.js${VERSION_Q}`, import.meta.url).href);
+const I18N = globalThis.XeniaI18n;
+await I18N.load(new URL("./i18n/", import.meta.url).href, VERSION_Q, I18N.guess());
+const tr = I18N.t;
+const lazy = I18N.lazy;
+
 /* ======================================================================== QR
  * A small QR Code encoder: byte mode, error correction level M, versions 1-10.
  * Follows ISO/IEC 18004. Returns a square matrix of booleans (true = dark).
@@ -127,7 +138,7 @@ export function qrMatrix(text, opts = {}) {
     const ccBits = v < 10 ? 8 : 16;
     if (4 + ccBits + bytes.length * 8 <= qrDataCodewords(v) * 8) { ver = v; break; }
   }
-  if (!ver) throw new Error("Too long for a QR code");
+  if (!ver) throw new Error(tr("common.too_long_for_a_qr_code"));
   const size = ver * 4 + 17;
   const capBits = qrDataCodewords(ver) * 8;
 
@@ -272,7 +283,7 @@ export function qrSvg(text, px = 260) {
   svg.setAttribute("height", String(px));
   svg.setAttribute("shape-rendering", "crispEdges");
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "QR code of the share link");
+  svg.setAttribute("aria-label", tr("common.qr_code_of_the_share_link"));
   const bg = document.createElementNS(SVG_NS, "rect");
   bg.setAttribute("width", String(n));
   bg.setAttribute("height", String(n));
@@ -314,70 +325,68 @@ const PICKER_SKIP = new Set([
   "automation", "input_text", "input_datetime", "counter", "timer", "todo", "calendar",
   "date", "time", "datetime", "text",
 ]);
-const DOMAIN_NAMES = {
-  light: "Lights", switch: "Switches", input_boolean: "Toggles", fan: "Fans", siren: "Sirens",
-  lock: "Locks", cover: "Blinds, doors and gates", valve: "Valves", climate: "Heating and cooling",
-  scene: "Scenes", script: "Scripts", button: "Buttons", input_button: "Buttons (helpers)",
-  number: "Numbers", input_number: "Numbers (helpers)", select: "Choices",
-  input_select: "Choices (helpers)", media_player: "Media players", sensor: "Sensors",
-  binary_sensor: "Sensors (on/off)", camera: "Cameras", alarm_control_panel: "Alarm", event: "Doorbells and buttons",
-  weather: "Weather", person: "People", device_tracker: "Trackers", vacuum: "Vacuums",
-  water_heater: "Water heaters", humidifier: "Humidifiers", automation: "Automations",
-  input_text: "Text (helpers)", input_datetime: "Dates and times (helpers)", counter: "Counters",
-  timer: "Timers", calendar: "Calendars", todo: "To-do lists", image: "Images",
-  remote: "Remotes", lawn_mower: "Lawn mowers", text: "Text", date: "Dates", time: "Times",
-  datetime: "Dates and times",
-};
+const DOMAIN_NAMES = lazy(() => ({
+  light: tr("common.lights"), switch: tr("common.switches"), input_boolean: tr("common.toggles"), fan: tr("common.fans"), siren: tr("common.sirens"),
+  lock: tr("common.locks"), cover: tr("common.blinds_doors_and_gates"), valve: tr("common.valves"), climate: tr("common.heating_and_cooling"),
+  scene: tr("common.scenes"), script: tr("common.scripts"), button: tr("common.buttons"), input_button: tr("common.buttons_helpers"),
+  number: tr("common.numbers"), input_number: tr("common.numbers_helpers"), select: tr("common.choices"),
+  input_select: tr("common.choices_helpers"), media_player: tr("common.media_players"), sensor: tr("common.sensors"),
+  binary_sensor: tr("common.sensors_on_off"), camera: tr("common.cameras"), alarm_control_panel: tr("common.alarm"), event: tr("common.doorbells_and_buttons"),
+  weather: tr("common.weather"), person: tr("common.people"), device_tracker: tr("common.trackers"), vacuum: tr("common.vacuums"),
+  water_heater: tr("common.water_heaters"), humidifier: tr("common.humidifiers"), automation: tr("common.automations"),
+  input_text: tr("common.text_helpers"), input_datetime: tr("common.dates_and_times_helpers"), counter: tr("common.counters"),
+  timer: tr("common.timers"), calendar: tr("common.calendars"), todo: tr("common.to_do_lists"), image: tr("common.images"),
+  remote: tr("common.remotes"), lawn_mower: tr("common.lawn_mowers"), text: tr("common.text"), date: tr("common.dates"), time: tr("common.times"),
+  datetime: tr("common.dates_and_times"),
+  assist_satellite: tr("common.voice_assistants"),   // announce-seam
+}));
 HIDDEN_DOMAINS.delete("assist_satellite");   // announce-seam: voice satellites can take spoken messages
-DOMAIN_NAMES.assist_satellite = "Voice assistants";   // announce-seam
 const DOMAIN_ORDER = [
   "light", "switch", "fan", "climate", "cover", "lock", "valve", "media_player", "scene",
   "script", "alarm_control_panel", "event", "camera", "sensor", "binary_sensor",
 ];
-const STATUS = {
-  active: ["Active", "ok"], expired: ["Ended", "muted"], revoked: ["Turned off", "muted"],
-  used_up: ["Used up", "muted"], not_yet: ["Not started", "warn"],
-};
+const STATUS = lazy(() => ({
+  active: [tr("common.active"), "ok"], expired: [tr("common.ended"), "muted"], revoked: [tr("common.turned_off"), "muted"],
+  used_up: [tr("common.used_up"), "muted"], not_yet: [tr("common.not_started"), "warn"],
+}));
 /* Status of a share received from another home (link.py STATUS_SAYS, plus not_loaded). */
-const RECV_STATUS = {
-  live: ["Connected", "ok"], connecting: ["Connecting", "muted"], offline: ["Cannot reach", "warn"],
-  not_loaded: ["Not running", "warn"], signed_out: ["Signed out", "warn"], revoked: ["Turned off", "muted"],
-  expired: ["Ended", "muted"], used_up: ["Used up", "muted"], not_yet: ["Not started", "warn"],
-  invalid: ["Not valid", "warn"], wrong_home: ["Stopped", "warn"], other_old: ["Needs an update", "warn"],
-  this_old: ["Needs an update", "warn"], other_home: ["Taken", "muted"], not_co_owner: ["Taken", "muted"],
-  home_only: ["Refused", "warn"], new_link: ["New link made", "warn"],
-};
+const RECV_STATUS = lazy(() => ({
+  live: [tr("common.connected"), "ok"], connecting: [tr("common.connecting"), "muted"], offline: [tr("common.cannot_reach"), "warn"],
+  not_loaded: [tr("common.not_running"), "warn"], signed_out: [tr("common.signed_out"), "warn"], revoked: [tr("common.turned_off"), "muted"],
+  expired: [tr("common.ended"), "muted"], used_up: [tr("common.used_up"), "muted"], not_yet: [tr("common.not_started"), "warn"],
+  invalid: [tr("common.not_valid"), "warn"], wrong_home: [tr("common.stopped"), "warn"], other_old: [tr("common.needs_an_update"), "warn"],
+  this_old: [tr("common.needs_an_update"), "warn"], other_home: [tr("common.taken"), "muted"], not_co_owner: [tr("common.taken"), "muted"],
+  home_only: [tr("common.refused"), "warn"], new_link: [tr("common.new_link_made"), "warn"],
+}));
 /* What was asked for: Home Assistant accepting a command is not the device doing it (activity.py ACT_VERBS). */
-const ACT_VERBS = {
-  turn_on: "Asked to turn on", turn_off: "Asked to turn off", toggle: "Asked to switch", lock: "Asked to lock",
-  unlock: "Asked to unlock", open: "Asked to open", close: "Asked to close", stop: "Asked to stop",
-  set_position: "Asked to move", set_temperature: "Asked to set the temperature of",
-  set_hvac_mode: "Asked to change the mode of", activate: "Asked to start", run: "Asked to run",
-  press: "Asked to press", set_value: "Asked to change", select: "Asked to change",
-  play_pause: "Asked to play or pause",
-};
-const REFUSED_SAY = {
-  view_only: "view only", out_of_scope: "not part of this share", bad_action: "action not allowed",
-  revoked: "share was turned off", expired: "share had ended", used_up: "no opens left",
-  not_yet: "not open yet", unknown: "wrong link", bad_secret: "wrong link",
-  bad_signature: "share was changed outside Home Assistant", too_many: "too many attempts",
-  sign_in: "not signed in", bad_code: "wrong code", confirm: "a wrong code was typed", signed_out: "signed out by you",
-  slow_down: "too many requests from one place", full: "too many watching at once",
-};
-// announce-seam: spoken messages (announce.py): what a refusal was, the speakers' kinds of device
-Object.assign(REFUSED_SAY, {
-  quiet_hours: "quiet hours for messages", announce_wait: "messages too close together",
-  announce_hour: "too many messages this hour", announce_busy: "too many messages on this share this hour",
-  no_announce: "this share can't speak", typed_only: "typed messages only", audio_type: "recording not accepted",
-  big_audio: "recording too large", long_audio: "recording too long", short_audio: "recording too short",
-  bad_audio: "recording could not be played", empty_text: "empty message", long_text: "message too long",
-  no_voice: "no voice for typed messages", cant_take: "speaker can't take messages",
-});
+const ACT_VERBS = lazy(() => ({
+  turn_on: tr("common.asked_to_turn_on"), turn_off: tr("common.asked_to_turn_off"), toggle: tr("common.asked_to_switch"), lock: tr("common.asked_to_lock"),
+  unlock: tr("common.asked_to_unlock"), open: tr("common.asked_to_open"), close: tr("common.asked_to_close"), stop: tr("common.asked_to_stop"),
+  set_position: tr("common.asked_to_move"), set_temperature: tr("common.asked_to_set_the_temperature_of"),
+  set_hvac_mode: tr("common.asked_to_change_the_mode_of"), activate: tr("common.asked_to_start"), run: tr("common.asked_to_run"),
+  press: tr("common.asked_to_press"), set_value: tr("common.asked_to_change"), select: tr("common.asked_to_change"),
+  play_pause: tr("common.asked_to_play_or_pause"),
+}));
+const REFUSED_SAY = lazy(() => ({
+  view_only: tr("common.view_only"), out_of_scope: tr("common.not_part_of_this_share"), bad_action: tr("common.action_not_allowed"),
+  revoked: tr("common.share_was_turned_off"), expired: tr("common.share_had_ended"), used_up: tr("common.no_opens_left"),
+  not_yet: tr("common.not_open_yet"), unknown: tr("common.wrong_link"), bad_secret: tr("common.wrong_link"),
+  bad_signature: tr("common.share_was_changed_outside_home_assistant"), too_many: tr("common.too_many_attempts"),
+  sign_in: tr("common.not_signed_in"), bad_code: tr("common.wrong_code"), confirm: tr("common.a_wrong_code_was_typed"), signed_out: tr("common.signed_out_by_you"),
+  slow_down: tr("common.too_many_requests_from_one_place"), full: tr("common.too_many_watching_at_once"),
+  // announce-seam: spoken messages (announce.py): what a refusal was, the speakers' kinds of device
+  quiet_hours: tr("common.quiet_hours_for_messages"), announce_wait: tr("common.messages_too_close_together"),
+  announce_hour: tr("common.too_many_messages_this_hour"), announce_busy: tr("common.too_many_messages_on_this_share"),
+  no_announce: tr("common.this_share_can_t_speak"), typed_only: tr("common.typed_messages_only"), audio_type: tr("common.recording_not_accepted"),
+  big_audio: tr("common.recording_too_large"), long_audio: tr("common.recording_too_long"), short_audio: tr("common.recording_too_short"),
+  bad_audio: tr("common.recording_could_not_be_played"), empty_text: tr("common.empty_message"), long_text: tr("common.message_too_long"),
+  no_voice: tr("common.no_voice_for_typed_messages"), cant_take: tr("common.speaker_can_t_take_messages"),
+}));
 const SPEAKER_DOMAINS = new Set(["media_player", "assist_satellite"]);   // announce-seam
-const LINK_SAY = "Open on a phone, or paste into another Home Assistant's Xenia to get these as devices there.";
-const PEOPLE_SAY = "Each person gets their own code. Activity shows who did what. Removing a person signs them out at once.";
-const SAME_LINK = "Same link — people already using it see the change right away.";
-const NEED_CODE = "This share asks for a code. Ask the person who shared it.";
+const LINK_SAY = lazy(() => (tr("common.open_on_a_phone_or_paste")));
+const PEOPLE_SAY = lazy(() => (tr("common.each_person_gets_their_own_code")));
+const SAME_LINK = lazy(() => (tr("common.same_link_people_already_using_it")));
+const NEED_CODE = lazy(() => (tr("common.this_share_asks_for_a_code")));
 
 const ICONS = {
   menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
@@ -432,10 +441,10 @@ const parseTime = (s) => (s ? new Date(s) : null);
  * message: "Connection lost"}}, or that code bare; a message that is not a string; an
  * Event (a websocket or connection error). It never answers "[object Object]": what it
  * can't read becomes ERR_FALLBACK, and the raw error goes to the browser console. */
-const ERR_FALLBACK = "Something went wrong. Details are in the Home Assistant log.";
-const ERR_LOST = "Lost the connection to Home Assistant.";
+const ERR_FALLBACK = lazy(() => (tr("common.something_went_wrong_details_are_in")));
+const ERR_LOST = lazy(() => (tr("common.lost_the_connection_to_home_assistant")));
 // home-assistant-js-websocket's own codes (numbers; Home Assistant's are words)
-const HAWS_CODES = { 1: ERR_LOST, 2: "Home Assistant no longer accepts this sign-in. Reload the page.", 3: ERR_LOST };
+const HAWS_CODES = lazy(() => ({ 1: ERR_LOST(), 2: tr("common.home_assistant_no_longer_accepts_this"), 3: ERR_LOST() }));
 const readable = (t) => {
   if (typeof t !== "string") return "";
   const s = t.trim();
@@ -446,10 +455,10 @@ const isEvent = (e) => (typeof Event !== "undefined" && e instanceof Event)
 function errPlain(e, depth) {
   if (e === null || e === undefined || depth > 4) return "";
   if (typeof e === "string") return readable(e);
-  if (typeof e === "number") return depth === 0 || depth === 1 ? HAWS_CODES[e] || "" : "";
+  if (typeof e === "number") return depth === 0 || depth === 1 ? HAWS_CODES()[e] || "" : "";
   if (typeof e !== "object") return "";
-  if (isEvent(e)) return ERR_LOST;
-  if (typeof e.code === "number" && HAWS_CODES[e.code]) return HAWS_CODES[e.code];
+  if (isEvent(e)) return ERR_LOST();
+  if (typeof e.code === "number" && HAWS_CODES()[e.code]) return HAWS_CODES()[e.code];
   const m = typeof e.message === "number" ? "" : errPlain(e.message, depth + 1);
   if (m) return m;
   const inner = e.error !== e ? errPlain(e.error, depth + 1) : "";
@@ -461,7 +470,7 @@ export function errText(e) {
   try { t = errPlain(e, 0); } catch (_) { /* a getter that throws: unreadable */ }
   if (t) return t;
   try { console.error("Xenia:", e); } catch (_) { /* no console */ }
-  return ERR_FALLBACK;
+  return ERR_FALLBACK();
 }
 globalThis.__xeniaErrText = errText;   // for push_panel.js, loaded on demand
 /** The raw error, for the Home Assistant log: never shown on screen. */
@@ -476,14 +485,14 @@ function errDetail(e) {
     return "(could not be written out)";
   }
 }
-const REFRESH_FAIL = "Could not load your shares";
-const RECV_FAIL = "Could not read what was shared with this home";
+const REFRESH_FAIL = lazy(() => (tr("common.could_not_load_your_shares")));
+const RECV_FAIL = lazy(() => (tr("common.could_not_read_what_was_shared")));
 const lowerFirst = (t) => (t ? t.charAt(0).toLowerCase() + t.slice(1) : t);
 /** People on a share who have not been removed. */
 const activePeople = (s) => ((s && s.people) || []).filter((p) => !p.removed);
 const accessOf = (a) => (a === "control" || a === "watch" || a === "talk" || a === "announce" ? a : "view");   // intercom-seam: watch, talk; announce-seam: announce
-const HISTORY_CHOICES = [["none", "None"], [1, "Last hour"], [24, "Last 24 hours"], [168, "Last 7 days"],
-  [720, "Last 30 days"], ["period", "A set period"]];
+const HISTORY_CHOICES = lazy(() => ([["none", tr("common.none")], [1, tr("common.last_hour")], [24, tr("common.last_24_hours")], [168, tr("common.last_7_days")],
+  [720, tr("common.last_30_days")], ["period", tr("common.a_set_period")]]));
 /** Seconds since 1970 -> the value a datetime-local input shows, in local time. */
 function toLocalInput(t) {
   if (!t) return "";
@@ -495,12 +504,12 @@ function toLocalInput(t) {
 function historyText(h) {
   if (!h) return "";
   if (h.hours) {
-    const c = HISTORY_CHOICES.find(([v]) => v === h.hours);
-    return c ? c[1] : `Last ${h.hours} hours`;
+    const c = HISTORY_CHOICES().find(([v]) => v === h.hours);
+    return c ? c[1] : tr("common.last_hours_hours", { hours: h.hours });
   }
   if (h.from && h.to) {
-    const f = (t) => new Date(t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-    return `${f(h.from)} to ${f(h.to)}`;
+    const f = (t) => new Date(t * 1000).toLocaleString(I18N.locale, { dateStyle: "medium", timeStyle: "short" });
+    return tr("common.f_to_f2", { from: f(h.from), to: f(h.to) });
   }
   return "";
 }
@@ -510,22 +519,22 @@ const histSig = (h) => JSON.stringify(h && Object.keys(h).length ? [h.hours || 0
  * The same rules as the server (grant.py: CLAMP_KEYS, ACTIONS, clean_windows,
  * check_scoping), so the form only offers what will be accepted. Whatever the
  * server still refuses is shown in its own words. */
-const CLAMP_LABELS = {
-  temperature: "Temperature", target_temp_low: "Lowest of a range", target_temp_high: "Highest of a range",
-  humidity: "Humidity (%)", brightness_pct: "Brightness (%)", percentage: "Speed (%)", position: "Position (%)",
-  value: "Value", volume_level: "Volume (0–1)",
-};
+const CLAMP_LABELS = lazy(() => ({
+  temperature: tr("common.temperature"), target_temp_low: tr("common.lowest_of_a_range"), target_temp_high: tr("common.highest_of_a_range"),
+  humidity: tr("common.humidity"), brightness_pct: tr("common.brightness"), percentage: tr("common.speed"), position: tr("common.position"),
+  value: tr("common.value"), volume_level: tr("common.volume_0_1"),
+}));
 const CODE_DOMAINS = new Set(["lock", "alarm_control_panel"]);
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-const DAY_SHORT = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+const DAY_SHORT = lazy(() => ({ mon: tr("common.mon"), tue: tr("common.tue"), wed: tr("common.wed"), thu: tr("common.thu"), fri: tr("common.fri"), sat: tr("common.sat"), sun: tr("common.sun") }));
 const MAX_WINDOWS = 14;
 const MAX_CREDS = 4;
-const SCOPES = [["", "Devices"], ["presence", "Presence only"], ["stats", "Summaries only"]];
+const SCOPES = lazy(() => ([["", tr("common.devices")], ["presence", tr("common.presence_only")], ["stats", tr("common.summaries_only")]]));
 const SCOPE_DOMAINS = { presence: new Set(["person", "device_tracker"]), stats: new Set(["sensor"]) };
-const STATS_CHOICES = [[24, "Last 24 hours"], [168, "Last 7 days"]];
-const WIFI_SECURITY = [["WPA", "WPA / WPA2 / WPA3"], ["WEP", "WEP"], ["nopass", "None (open network)"]];
-const CO_SAY = "Two owners of these devices: that home gets full control with no end, each of you sees the other's use, and withdrawing it is recorded and the other home is told.";
-const CO_WHY = "Not with a co-owner home: it has full control with no end, count, codes, conditions or limits.";
+const STATS_CHOICES = lazy(() => ([[24, tr("common.last_24_hours")], [168, tr("common.last_7_days")]]));
+const WIFI_SECURITY = lazy(() => ([["WPA", tr("common.wpa_wpa2_wpa3")], ["WEP", "WEP"], ["nopass", tr("common.none_open_network")]]));
+const CO_SAY = lazy(() => (tr("common.two_owners_of_these_devices_that")));
+const CO_WHY = lazy(() => (tr("common.not_with_a_co_owner_home")));
 // The same as the server's clean_authority (grant.py).
 const AUTHORITY_RE = /^(?:scifx:\/\/)?([a-z2-7]{32})(?:\/.*)?$/;
 const cleanAuthority = (t) => { const m = AUTHORITY_RE.exec(String(t || "").trim().toLowerCase()); return m ? m[1] : null; };
@@ -548,18 +557,18 @@ function clampSpecs(eid, st, tempUnit) {
   const a = (st && st.attributes) || {};
   const sf = Number(a.supported_features) || 0;
   const out = [];
-  const add = (key, lo, hi, step, label) => out.push({ key, lo, hi, step: step || "any", label: label || CLAMP_LABELS[key] });
+  const add = (key, lo, hi, step, label) => out.push({ key, lo, hi, step: step || "any", label: label || CLAMP_LABELS()[key] });
   const u = tempUnit ? ` (${tempUnit})` : "";
   if (d === "climate") {
     const lo = numOr(a.min_temp, 7), hi = numOr(a.max_temp, 35), step = numOr(a.target_temp_step, "any");
-    if ((sf & 1) || a.temperature !== undefined) add("temperature", lo, hi, step, "Temperature" + u);
+    if ((sf & 1) || a.temperature !== undefined) add("temperature", lo, hi, step, tr("common.temperature") + u);
     if ((sf & 2) || a.target_temp_low !== undefined) {
-      add("target_temp_low", lo, hi, step, "Lowest of a range" + u);
-      add("target_temp_high", lo, hi, step, "Highest of a range" + u);
+      add("target_temp_low", lo, hi, step, tr("common.lowest_of_a_range") + u);
+      add("target_temp_high", lo, hi, step, tr("common.highest_of_a_range") + u);
     }
     if ((sf & 4) || a.humidity !== undefined) add("humidity", numOr(a.min_humidity, 30), numOr(a.max_humidity, 99), 1);
   } else if (d === "water_heater") {
-    add("temperature", numOr(a.min_temp, 30), numOr(a.max_temp, 60), numOr(a.target_temp_step, "any"), "Temperature" + u);
+    add("temperature", numOr(a.min_temp, 30), numOr(a.max_temp, 60), numOr(a.target_temp_step, "any"), tr("common.temperature") + u);
   } else if (d === "humidifier") {
     add("humidity", numOr(a.min_humidity, 0), numOr(a.max_humidity, 100), 1);
   } else if (d === "light") {
@@ -594,40 +603,40 @@ async function kitCheck(bytes) {
 
 function daysText(days) {
   const set = DAY_KEYS.filter((d) => (days || []).includes(d));
-  if (set.length === 7) return "Every day";
-  if (set.join() === "mon,tue,wed,thu,fri") return "Weekdays";
-  if (set.join() === "sat,sun") return "Weekends";
-  return set.map((d) => DAY_SHORT[d]).join(" ");
+  if (set.length === 7) return tr("common.every_day");
+  if (set.join() === "mon,tue,wed,thu,fri") return tr("common.weekdays");
+  if (set.join() === "sat,sun") return tr("common.weekends");
+  return set.map((d) => DAY_SHORT()[d]).join(" ");
 }
 
 /** A person's time windows in words. */
 function winText(ws) {
-  if (!ws || !ws.length) return "Any time";
+  if (!ws || !ws.length) return tr("common.any_time");
   return ws.map((w) => `${daysText(w.days)} ${w.from || "?"}–${w.to || "?"}`).join("; ");
 }
 
 /** The first thing wrong with a list of windows, or "". */
 function winProblem(ws) {
-  if (ws.length > MAX_WINDOWS) return `Up to ${MAX_WINDOWS} times per person.`;
+  if (ws.length > MAX_WINDOWS) return tr("common.up_to_max_windows_times_per_person", { max: MAX_WINDOWS });
   for (const w of ws) {
-    if (!w.days.length) return "Pick at least one day for each time.";
-    if (!/^\d\d:\d\d$/.test(w.from || "") || !/^\d\d:\d\d$/.test(w.to || "")) return "Give each time a start and an end.";
-    if (w.from === w.to) return "A time has to end at another time than it starts.";
+    if (!w.days.length) return tr("common.pick_at_least_one_day_for");
+    if (!/^\d\d:\d\d$/.test(w.from || "") || !/^\d\d:\d\d$/.test(w.to || "")) return tr("common.give_each_time_a_start_and");
+    if (w.from === w.to) return tr("common.a_time_has_to_end_at");
   }
   return "";
 }
 const limSig = (lim) => JSON.stringify(Object.keys(lim).sort().map((k) => [k, lim[k]]));
 // The same as the server's PUBLIC_LIMITS (grant.py).
 const PUBLIC_LIMITS = { every: 30, watchers: 50, per_minute: 20, quiet: true };
-const EVERY_CHOICES = [[0, "Live"], [5, "Every 5 s"], [30, "Every 30 s"], [60, "Every minute"], [300, "Every 5 minutes"]];
-const EVERY_SAY = { 5: "every 5 s", 30: "every 30 s", 60: "every minute", 300: "every 5 minutes" };
+const EVERY_CHOICES = lazy(() => ([[0, tr("common.live")], [5, tr("common.every_5_s")], [30, tr("common.every_30_s")], [60, tr("common.every_minute")], [300, tr("common.every_5_minutes")]]));
+const EVERY_SAY = lazy(() => ({ 5: tr("common.every_5_s_2"), 30: tr("common.every_30_s_2"), 60: tr("common.every_minute_2"), 300: tr("common.every_5_minutes_2") }));
 
 function sameDay(a, b) {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
 function fmtClock(d) {
-  return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleTimeString(I18N.locale, { hour: "2-digit", minute: "2-digit" });
 }
 
 /** "19:05" today, "yesterday 19:05", "Tue 14 Oct, 06:00" otherwise. */
@@ -636,12 +645,12 @@ function fmtWhen(d) {
   const now = new Date();
   if (sameDay(d, now)) return fmtClock(d);
   const y = new Date(now); y.setDate(now.getDate() - 1);
-  if (sameDay(d, y)) return "yesterday " + fmtClock(d);
+  if (sameDay(d, y)) return tr("common.yesterday_time", { time: fmtClock(d) });
   const t = new Date(now); t.setDate(now.getDate() + 1);
-  if (sameDay(d, t)) return "tomorrow " + fmtClock(d);
+  if (sameDay(d, t)) return tr("common.tomorrow_time", { time: fmtClock(d) });
   const opts = { weekday: "short", day: "numeric", month: "short" };
   if (d.getFullYear() !== now.getFullYear()) opts.year = "numeric";
-  return d.toLocaleDateString(undefined, opts) + ", " + fmtClock(d);
+  return d.toLocaleDateString(I18N.locale, opts) + ", " + fmtClock(d);
 }
 
 /** fmtWhen without a closing period ("p.m."), for use inside a sentence. */
@@ -649,11 +658,11 @@ const whenIn = (d) => fmtWhen(d).replace(/\.$/, "");
 
 function fmtLeft(ms) {
   const min = Math.max(1, Math.round(ms / 60000));
-  if (min < 60) return plural(min, "minute", "minutes");
+  if (min < 60) return tr("common.n_minutes", { n: min });
   const h = Math.floor(min / 60), m = min % 60;
-  if (h < 24) return m && h < 6 ? `${h} h ${m} min` : plural(h, "hour", "hours");
+  if (h < 24) return m && h < 6 ? tr("common.h_h_m_min", { h: h, m: m }) : tr("common.n_hours", { n: h });
   const days = Math.round(h / 24);
-  return plural(days, "day", "days");
+  return tr("common.n_days", { n: days });
 }
 
 /** Hours from now until the next 06:00 that is at least an hour away. */
@@ -668,18 +677,18 @@ function hoursUntilMorning() {
 /** "2 h ago", for the last open from outside. */
 function agoText(d) {
   const ms = Date.now() - d.getTime();
-  if (ms < 90 * 1000) return "just now";
-  if (ms < 60 * 60 * 1000) return `${Math.round(ms / 60000)} min ago`;
-  if (ms < 36 * 3600 * 1000) return `${Math.round(ms / 3600000)} h ago`;
+  if (ms < 90 * 1000) return tr("common.just_now");
+  if (ms < 60 * 60 * 1000) return tr("common.round_min_ago", { ms: Math.round(ms / 60000) });
+  if (ms < 36 * 3600 * 1000) return tr("common.round_h_ago", { ms: Math.round(ms / 3600000) });
   return `${Math.round(ms / 86400000)} days ago`;
 }
 
 function durText(p) {
-  if (p.no_end) return "no end";
+  if (p.no_end) return tr("common.no_end");
   const h = Number(p.hours || 0);
   if (h >= 48 && h % 24 === 0) return `${h / 24} days`;
   if (h >= 1) return `${Math.round(h * 10) / 10} ${h === 1 ? "hour" : "hours"}`;
-  return `${Math.round(h * 60)} min`;
+  return tr("common.round_min", { m: Math.round(h * 60) });
 }
 
 function friendly(hass, eid) {
@@ -690,23 +699,23 @@ function friendly(hass, eid) {
 function stateText(s) {
   if (!s) return "";
   const v = s.state;
-  if (v === "on") return "On";
-  if (v === "off") return "Off";
-  if (v === "unavailable") return "Unavailable";
-  if (v === "unknown") return "Unknown";
+  if (v === "on") return tr("common.on");
+  if (v === "off") return tr("common.off");
+  if (v === "unavailable") return tr("common.unavailable");
+  if (v === "unknown") return tr("common.unknown");
   const unit = s.attributes && s.attributes.unit_of_measurement;
   if (unit) return `${v} ${unit}`;
   // A scene, script button or input_datetime holds a timestamp: say it like a person would
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(v))) {
     const d = new Date(v);
-    if (!Number.isNaN(d.getTime())) return `Last used ${fmtWhen(d).replace(/\.$/, "")}`;
+    if (!Number.isNaN(d.getTime())) return tr("common.last_used_when", { when: fmtWhen(d).replace(/\.$/, "") });
   }
   const t = String(v).replace(/_/g, " ");
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 function domainTitle(d) {
-  return DOMAIN_NAMES[d] || d.charAt(0).toUpperCase() + d.slice(1).replace(/_/g, " ");
+  return DOMAIN_NAMES()[d] || d.charAt(0).toUpperCase() + d.slice(1).replace(/_/g, " ");
 }
 
 /** Entity ids named in a list of card configs (entity, entities: [id | {entity}]). */
@@ -730,7 +739,7 @@ function spark(points, t0, t1) {
   svg.setAttribute("class", "spark");
   svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "History chart");
+  svg.setAttribute("aria-label", tr("common.history_chart"));
   const path = document.createElementNS(NS, "path");
   path.setAttribute("d", d);
   svg.appendChild(path);
@@ -1042,28 +1051,28 @@ button.pill { border: 0; font: inherit; font-size: 12px; font-weight: 600; curso
 const isOn = (s) => (s.status === "active" || s.status === "not_yet") && s.verified !== false;
 const SHOW_FIRST = 20;
 /* Can people reach you? (reach.py): the pill in the header, by level. */
-const REACH_PILL = {
-  good: ["People can reach you", "ok"], warn: ["Links not encrypted", "warn"],
-  home: ["Links work only at home", "warn"], bad: ["Links won't open from outside", "err"],
-  unsure: ["Can people reach you?", "muted"],
-};
-const ADDRESS_CHOICES = [["auto", "Automatic"], ["external", "Outside address"], ["internal", "Home network only"],
-  ["custom", "My own https address"]];
-const ADDRESS_SAY = {
-  auto: "The address Home Assistant uses for outside access, or the home network address when there is none.",
-  external: "Always the outside address set in Home Assistant (Settings > System > Network).",
-  internal: "The home network address: the link opens only on your home Wi-Fi. Good for a guest staying in the house.",
-  custom: "A domain of your own that reaches this Home Assistant over https, such as a reverse proxy or a tunnel.",
-};
-const AGAIN_DURS = () => [["same", "Same length as before", undefined], ["3h", "3 hours", 3],
-  ["tonight", "Tonight (until 06:00)", hoursUntilMorning()], ["24h", "24 hours", 24], ["7d", "7 days", 168],
-  ["forever", "No end", null]];
-const PRESET_DURS = () => [["3h", "3 hours", 3], ["24h", "24 hours", 24], ["7d", "7 days", 168], ["forever", "No end", null]];  // shares on now listed before "Show N more"
-const TABS = [["shared", "Shared by me"], ["new", "New share"], ["received", "Received"], ["activity", "Activity"]];
+const REACH_PILL = lazy(() => ({
+  good: [tr("common.people_can_reach_you"), "ok"], warn: [tr("common.links_not_encrypted"), "warn"],
+  home: [tr("common.links_work_only_at_home"), "warn"], bad: [tr("common.links_won_t_open_from_outside"), "err"],
+  unsure: [tr("common.can_people_reach_you"), "muted"],
+}));
+const ADDRESS_CHOICES = lazy(() => ([["auto", tr("common.automatic")], ["external", tr("common.outside_address")], ["internal", tr("common.home_network_only")],
+  ["custom", tr("common.my_own_https_address")]]));
+const ADDRESS_SAY = lazy(() => ({
+  auto: tr("common.the_address_home_assistant_uses_for"),
+  external: tr("common.always_the_outside_address_set_in"),
+  internal: tr("common.the_home_network_address_the_link"),
+  custom: tr("common.a_domain_of_your_own_that"),
+}));
+const AGAIN_DURS = () => [["same", tr("common.same_length_as_before"), undefined], ["3h", tr("common.n3_hours"), 3],
+  ["tonight", tr("common.tonight_until_06_00"), hoursUntilMorning()], ["24h", tr("common.n24_hours"), 24], ["7d", tr("common.n7_days"), 168],
+  ["forever", tr("common.no_end_2"), null]];
+const PRESET_DURS = () => [["3h", tr("common.n3_hours"), 3], ["24h", tr("common.n24_hours"), 24], ["7d", tr("common.n7_days"), 168], ["forever", tr("common.no_end_2"), null]];  // shares on now listed before "Show N more"
+const TABS = lazy(() => ([["shared", tr("common.shared_by_me")], ["new", tr("common.new_share")], ["received", tr("common.received")], ["activity", tr("common.activity")]]));
 // Activity: what the server's groups are called (the server sends them too; a group it adds later still shows)
-const ACT_SOURCES = { phone: "on a phone", home: "from another home", assistant: "by an assistant", owner: "by you", system: "by Xenia" };
-const ACT_OUTCOMES = { ok: "Done", refused: "Refused", failed: "Failed", warn: "Needs a look", info: "Note" };
-const RETENTION = [[3, "3 months"], [6, "6 months"], [12, "12 months"], [24, "24 months"], [0, "Forever"]];
+const ACT_SOURCES = lazy(() => ({ phone: tr("common.on_a_phone"), home: tr("common.from_another_home"), assistant: tr("common.by_an_assistant"), owner: tr("common.by_you"), system: tr("common.by_xenia") }));
+const ACT_OUTCOMES = lazy(() => ({ ok: tr("common.done"), refused: tr("common.refused"), failed: tr("common.failed"), warn: tr("common.needs_a_look"), info: tr("common.note") }));
+const RETENTION = lazy(() => ([[3, tr("common.n3_months")], [6, tr("common.n6_months")], [12, tr("common.n12_months")], [24, tr("common.n24_months")], [0, tr("common.forever")]]));
 
 /* ===================================================================== panel */
 class XeniaPanel extends HTMLElement {
@@ -1123,8 +1132,33 @@ class XeniaPanel extends HTMLElement {
     const first = !this._hass;
     this._hass = h;
     if (this.isConnected) this._watchConn();
+    if (h && h.language && h.language !== this._language) {
+      this._language = h.language;
+      const was = I18N.lang;
+      const base = (c) => String(c || "").toLowerCase().split(/[-_]/)[0];
+      if (h.language !== was) {
+        // English (or the language guessed from the page) is there already: draw now unless
+        // Home Assistant shows another language, then draw once its words are in.
+        const ready = I18N.use(h.language).then((l) => {
+          this._langWait = null;
+          if (!this._built && this._hass) { this._build(); this._refresh(); } else if (l !== was) this._relang();
+        });
+        if (first && base(h.language) !== base(was)) { this._langWait = ready; return; }
+      }
+    }
     if (first) { this._build(); this._refresh(); return; }
     this._updateLive();
+  }
+
+  /** Home Assistant switched language while the panel was open: draw it again in the new one. */
+  _relang() {
+    if (!this._built) return;
+    this._built = false;
+    this._infoSig = null;
+    this._recvBlocks = new Map();
+    this._actBuilt = false;
+    this._build();
+    this._refresh();
   }
   get hass() { return this._hass; }
 
@@ -1143,7 +1177,17 @@ class XeniaPanel extends HTMLElement {
   get panel() { return this._panel; }
 
   connectedCallback() {
-    if (this._hass && !this._built) this._build();
+    // Home Assistant may set hass, narrow, route and panel before this element is defined
+    // (it waits for the words, above): such a value sits on the element itself, hiding the
+    // setter. Take it through the setter now.
+    for (const k of ["narrow", "route", "panel", "hass"]) {
+      if (Object.prototype.hasOwnProperty.call(this, k)) {
+        const v = this[k];
+        delete this[k];
+        this[k] = v;
+      }
+    }
+    if (this._hass && !this._built && !this._langWait) this._build();
     if (!this._timer) {
       this._timer = setInterval(() => {
         if (document.visibilityState === "visible") this._refresh();
@@ -1188,7 +1232,7 @@ class XeniaPanel extends HTMLElement {
     style.textContent = STYLE;
     this._root = el("div", { class: this._narrow ? "narrow" : "" });
     this._menuBtn = el("button", {
-      class: "menu", title: "Menu", "aria-label": "Open the sidebar",
+      class: "menu", title: tr("panel.menu"), "aria-label": tr("panel.open_the_sidebar"),
       onclick: () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true })),
     }, icon("menu"));
     this._menuBtn.hidden = !this._narrow;
@@ -1198,7 +1242,7 @@ class XeniaPanel extends HTMLElement {
     const top = el("div", { class: "top" }, this._menuBtn, el("h1", { text: "Xenia" }), this._reachBtn, this._homeName);
     this._tabBtns = {};
     const tabs = el("div", { class: "tabs", role: "tablist" });
-    for (const [key, name] of TABS) {
+    for (const [key, name] of TABS()) {
       const b = el("button", {
         class: "tab", role: "tab", text: name, "aria-selected": String(this._tab === key),
         onclick: () => this._setTab(key),
@@ -1209,12 +1253,12 @@ class XeniaPanel extends HTMLElement {
     this._banner = el("div", { class: "banner", role: "alert", hidden: true });
     this._bannerMsg = el("div", { class: "msg" });
     this._banner.append(icon("warn"), this._bannerMsg,
-      el("button", { class: "x", title: "Dismiss", "aria-label": "Dismiss", onclick: () => this._showError(null) }, icon("close")));
+      el("button", { class: "x", title: tr("panel.dismiss"), "aria-label": tr("panel.dismiss"), onclick: () => this._showError(null) }, icon("close")));
     this._areas = {
       shared: el("section", { role: "tabpanel" }),
       new: el("section", { role: "tabpanel" }),
       received: el("section", { role: "tabpanel" }),
-      activity: el("section", { role: "tabpanel", "aria-label": "Activity" }),
+      activity: el("section", { role: "tabpanel", "aria-label": tr("panel.activity") }),
     };
     const main = el("main", null, this._banner, this._areas.shared, this._areas.new, this._areas.received,
       this._areas.activity);
@@ -1227,7 +1271,7 @@ class XeniaPanel extends HTMLElement {
 
   _setTab(key) {
     this._tab = key;
-    for (const [k] of TABS) {
+    for (const [k] of TABS()) {
       this._tabBtns[k].setAttribute("aria-selected", String(k === key));
       this._areas[k].hidden = k !== key;
     }
@@ -1240,7 +1284,7 @@ class XeniaPanel extends HTMLElement {
   _syncNewTab() {
     if (!this._tabBtns) return;
     const f = this._form;
-    this._tabBtns.new.textContent = f.editId && !f.result ? "Edit share" : "New share";
+    this._tabBtns.new.textContent = f.editId && !f.result ? tr("panel.edit_share") : tr("panel.new_share");
   }
 
   /** The red banner. `what` names what failed ("Could not load your shares"); an error
@@ -1252,7 +1296,7 @@ class XeniaPanel extends HTMLElement {
     if (typeof e === "string" && !what) {
       this._bannerMsg.textContent = errText(e);     // already a sentence (errText only tidies it)
     } else {
-      this._bannerMsg.textContent = this._fail(what || "Could not finish that", e);
+      this._bannerMsg.textContent = this._fail(what || tr("panel.could_not_finish_that"), e);
     }
     this._bannerOf = what || null;
     this._banner.hidden = false;
@@ -1317,13 +1361,13 @@ class XeniaPanel extends HTMLElement {
     try {
       const info = await this._ws({ type: "xenia/info" });
       this._info = info;
-      if (this._bannerOf === REFRESH_FAIL) this._showError(null);   // the connection is back
+      if (this._bannerOf === REFRESH_FAIL()) this._showError(null);   // the connection is back
       this._flushReports();
       if (!this._reach || Date.now() - this._reachAt > 5 * 60 * 1000) this._loadReach(false);
       this._homeName.textContent = info.home || "";
       this._paintRecovery();      // kit state and paused shares, without touching what is typed
       const tabBadge = (info.shares || []).filter(isOn).length;   // the same count as "On now"
-      this._tabBtns.shared.textContent = tabBadge ? `Shared by me (${tabBadge})` : "Shared by me";
+      this._tabBtns.shared.textContent = tabBadge ? tr("panel.shared_by_me_tabbadge", { count: tabBadge }) : tr("panel.shared_by_me");
       const sig = JSON.stringify([info.shares, info.external]);
       if (sig !== this._infoSig) {
         this._infoSig = sig;
@@ -1336,7 +1380,7 @@ class XeniaPanel extends HTMLElement {
         this._tickTimes();
       }
     } catch (e) {
-      this._showError(e, REFRESH_FAIL);
+      this._showError(e, REFRESH_FAIL());
     } finally {
       this._refreshing = false;
       if (this._refreshAgain) this._refresh();
@@ -1360,7 +1404,7 @@ class XeniaPanel extends HTMLElement {
     if (!this._reachBtn) return;
     this._reachBtn.hidden = !r;
     if (r) {
-      const [t, c] = REACH_PILL[r.level] || REACH_PILL.unsure;
+      const [t, c] = REACH_PILL()[r.level] || REACH_PILL().unsure;
       this._reachBtn.textContent = t;
       this._reachBtn.className = `pill ${c} reach`;
       this._reachBtn.title = r.say;
@@ -1382,31 +1426,31 @@ class XeniaPanel extends HTMLElement {
     if (!show) return;
     n.classList.toggle("bad", r.level === "bad");
     n.replaceChildren(icon("warn"), el("div", null, el("span", { text: `${r.say} ` }),
-      el("button", { class: "disc", text: "Check again", onclick: async (ev) => {
+      el("button", { class: "disc", text: tr("reach.check_again"), onclick: async (ev) => {
         ev.currentTarget.disabled = true;
         await this._loadReach(true);
-        this._toast(this._reach && this._reach.level === "good" ? "People can reach you" : "Checked");
+        this._toast(this._reach && this._reach.level === "good" ? tr("reach.people_can_reach_you") : tr("reach.checked"));
       } })));
   }
 
   _reachDialog() {
     const r = this._reach;
     if (!r) return;
-    const close = el("button", { class: "btn primary", text: "Done", onclick: () => this._closeDialog() });
-    const again = el("button", { class: "btn", text: "Check again", onclick: async () => {
+    const close = el("button", { class: "btn primary", text: tr("reach.done"), onclick: () => this._closeDialog() });
+    const again = el("button", { class: "btn", text: tr("reach.check_again"), onclick: async () => {
       again.disabled = true;
-      again.textContent = "Checking…";
+      again.textContent = tr("reach.checking");
       await this._loadReach(true);
       this._reachDialog();
     } });
-    const seen = r.seen && r.seen.at ? `A link was last opened from outside ${agoText(parseTime(r.seen.at))}, over ${r.seen.https ? "https" : "plain http"}.` : "No link has been opened from outside yet.";
+    const seen = r.seen && r.seen.at ? tr("reach.a_link_was_last_opened_from", { ago: agoText(parseTime(r.seen.at)), how: r.seen.https ? "https" : tr("reach.plain_http") }) : tr("reach.no_link_has_been_opened_from");
     const body = [el("p", { text: r.say }),
-      el("p", { class: "muted small", text: r.url ? `The address in your links: ${r.url}` : "Your links carry the home network address." }),
+      el("p", { class: "muted small", text: r.url ? tr("reach.the_address_in_your_links_url", { url: r.url }) : tr("reach.your_links_carry_the_home_network") }),
       el("p", { class: "muted small", text: seen }),
-      el("p", { class: "muted small", text: "Checked from this home. To be sure, open a link on a phone with Wi-Fi off. Xenia asks no other service." })];
-    if (r.guide) body.push(el("p", { class: "small" }, el("a", { href: r.guide, target: "_blank", rel: "noreferrer", text: "How to make links work from outside" })));
+      el("p", { class: "muted small", text: tr("reach.checked_from_this_home_to_be") })];
+    if (r.guide) body.push(el("p", { class: "small" }, el("a", { href: r.guide, target: "_blank", rel: "noreferrer", text: tr("reach.how_to_make_links_work_from") })));
     this._openDialog(el("div", { class: "dialog", role: "dialog", "aria-modal": "true" },
-      el("h3", { text: (REACH_PILL[r.level] || REACH_PILL.unsure)[0] }), ...body,
+      el("h3", { text: (REACH_PILL()[r.level] || REACH_PILL().unsure)[0] }), ...body,
       el("div", { class: "actions" }, again, close)), close);
   }
 
@@ -1430,7 +1474,7 @@ class XeniaPanel extends HTMLElement {
     const now = Date.now();
     for (const span of this.shadowRoot.querySelectorAll("[data-until]")) {
       const d = new Date(span.dataset.until);
-      span.textContent = d.getTime() > now ? `Ends in ${fmtLeft(d.getTime() - now)} (${fmtWhen(d)})` : `Ended ${fmtWhen(d)}`;
+      span.textContent = d.getTime() > now ? tr("reach.ends_in_left_when", { left: fmtLeft(d.getTime() - now), when: fmtWhen(d) }) : tr("reach.ended_when", { when: fmtWhen(d) });
     }
   }
 
@@ -1443,7 +1487,7 @@ class XeniaPanel extends HTMLElement {
     }
     for (const b of this._recvBlocks.values()) {
       for (const c of b.cardEls) c.hass = h;
-      for (const [eid, span] of b.spans) setText(span, h.states[eid] ? stateText(h.states[eid]) : "Not here yet");
+      for (const [eid, span] of b.spans) setText(span, h.states[eid] ? stateText(h.states[eid]) : tr("reach.not_here_yet"));
     }
   }
 
@@ -1455,11 +1499,11 @@ class XeniaPanel extends HTMLElement {
       ? this.shadowRoot.activeElement.dataset.fk : null;
     const kids = [];
     if (!this._info) {
-      kids.push(el("div", { class: "spin", text: "Loading…" }));
+      kids.push(el("div", { class: "spin", text: tr("shared.loading") }));
     } else if (!this._info.shares.length) {
       kids.push(el("div", { class: "card empty" },
-        el("p", { text: "You have not shared anything yet." }),
-        el("button", { class: "btn primary", text: "Make a share", onclick: () => this._setTab("new") })));
+        el("p", { text: tr("shared.you_have_not_shared_anything_yet") }),
+        el("button", { class: "btn primary", text: tr("shared.make_a_share"), onclick: () => this._setTab("new") })));
     } else {
       const live = (s) => s.status === "active" || s.status === "not_yet";
       const active = this._info.shares.filter(isOn);
@@ -1467,28 +1511,28 @@ class XeniaPanel extends HTMLElement {
       const ended = this._info.shares.filter((s) => !live(s));
       // Collapsed-first: one line per share, the first SHOW_FIRST of those on now,
       // the ended ones folded under one line. A card opens when its line is clicked.
-      if (active.length) kids.push(el("h2", { class: "sect", text: `On now (${active.length})` }));
+      if (active.length) kids.push(el("h2", { class: "sect", text: tr("shared.on_now_active_count", { active_count: active.length }) }));
       const shown = this._showAll || this.expandAll ? active : active.slice(0, SHOW_FIRST);
       for (const s of shown) kids.push(this._shareCard(s));
       if (shown.length < active.length) {
         kids.push(el("div", { class: "more" }, el("button", { class: "btn", "data-fk": "more",
-          text: `Show ${active.length - shown.length} more`, onclick: () => { this._showAll = true; this._renderShared(); } })));
+          text: tr("shared.show_length_more", { n: active.length - shown.length }), onclick: () => { this._showAll = true; this._renderShared(); } })));
       }
       if (off.length) {
         const open = this._offOpen || this.expandAll;
         kids.push(el("div", { class: "group" }, el("button", { class: "rowbtn", "aria-expanded": String(open), "data-fk": "off",
           onclick: () => { this._offOpen = !this._offOpen; this._renderShared(); } },
-          icon("chev", "chev"), el("span", { class: "sect", text: `Not valid, changed outside Home Assistant (${off.length})` }),
+          icon("chev", "chev"), el("span", { class: "sect", text: tr("shared.not_valid_changed_outside_home_assistant", { off_count: off.length }) }),
           el("span", { class: "flag" }, icon("warn")),
-          open ? null : el("span", { class: "sum", text: "Changed outside Home Assistant. Nobody can use them: turn them off and make new ones." }))));
+          open ? null : el("span", { class: "sum", text: tr("shared.changed_outside_home_assistant_nobody_can") }))));
         if (open) for (const s of off) kids.push(this._shareCard(s));
       }
       if (ended.length) {
         const open = this._endedOpen || this.expandAll;
         kids.push(el("div", { class: "group" }, el("button", { class: "rowbtn", "aria-expanded": String(open), "data-fk": "ended",
           onclick: () => { this._endedOpen = !this._endedOpen; this._renderShared(); } },
-          icon("chev", "chev"), el("span", { class: "sect", text: `Ended (${ended.length})` }),
-          open ? null : el("span", { class: "sum", text: "Turned off or past their end. Kept for their activity." }))));
+          icon("chev", "chev"), el("span", { class: "sect", text: tr("shared.ended_ended_count", { ended_count: ended.length }) }),
+          open ? null : el("span", { class: "sum", text: tr("shared.turned_off_or_past_their_end") }))));
         if (open) for (const s of ended) kids.push(this._shareCard(s));
       }
     }
@@ -1506,33 +1550,33 @@ class XeniaPanel extends HTMLElement {
     const fact = (k, v) => facts.append(el("dt", { text: k }), typeof v === "string" ? el("dd", { text: v }) : el("dd", null, v));
     if (authority) {
       // What another home pastes to name this one (co-owner, and later more).
-      fact("Name for other homes", el("span", null, el("span", { class: "code", "data-authority": "", text: authority }), " ",
-        el("button", { class: "disc", text: "Copy", "data-fk": "home:auth",
-          onclick: async () => { if (await copyText(authority)) this._toast("Copied"); else this._showError("Could not copy. Select it and copy it by hand."); } })));
+      fact(tr("shared.name_for_other_homes"), el("span", null, el("span", { class: "code", "data-authority": "", text: authority }), " ",
+        el("button", { class: "disc", text: tr("shared.copy"), "data-fk": "home:auth",
+          onclick: async () => { if (await copyText(authority)) this._toast(tr("shared.copied")); else this._showError(tr("shared.could_not_copy_select_it_and")); } })));
     }
     if (x) {
-      fact("Identity", x.id);
-      fact("Described", `${plural(x.things, "thing", "things")} in ${plural(x.rooms, "room", "rooms")}`);
-      fact("Permissions", `${plural(x.grants_active, "signed grant", "signed grants")} active` +
-        (x.grants > x.grants_active ? `, ${x.grants - x.grants_active} ended (kept)` : ""));
-      fact("History", x.history_ok ? x.history : "Needs attention: the history does not check out");
-      if (x.received) fact("Received", plural(x.received, "home's share", "homes' shares"));
+      fact(tr("shared.identity"), x.id);
+      fact(tr("shared.described"), tr("shared.count_in_count2", { n: tr("shared.n_things", { n: x.things }), n2: tr("shared.n_rooms", { n: x.rooms }) }));
+      fact(tr("shared.permissions"), tr("shared.count_active", { n: tr("shared.n_signed_grants", { n: x.grants_active }) }) +
+        (x.grants > x.grants_active ? tr("shared.grants_ended_kept", { grants: x.grants - x.grants_active }) : ""));
+      fact(tr("shared.history"), x.history_ok ? x.history : tr("shared.needs_attention_the_history_does_not"));
+      if (x.received) fact(tr("shared.received"), tr("shared.n_homes_shares", { n: x.received }));
     }
     const open = this._homeOpen || this.expandAll;
-    const sum = x ? `${plural(x.things, "thing", "things")} in ${plural(x.rooms, "room", "rooms")} · ` +
-      (x.history_ok ? "history checks out" : "history needs attention") : "its name for other homes";
+    const sum = x ? tr("shared.count_in_count2_2", { n: tr("shared.n_things", { n: x.things }), n2: tr("shared.n_rooms", { n: x.rooms }) }) +
+      (x.history_ok ? tr("shared.history_checks_out") : tr("shared.history_needs_attention")) : tr("shared.its_name_for_other_homes");
     const head = el("button", { class: "rowbtn", "aria-expanded": String(open), "data-fk": "home:open",
       onclick: () => { this._homeOpen = !this._homeOpen; this._renderShared(); } },
-      icon("chev", "chev"), el("span", { class: "sect", text: "This home" }),
+      icon("chev", "chev"), el("span", { class: "sect", text: tr("shared.this_home") }),
       open ? null : el("span", { class: "sum", text: sum }),
-      x && !x.history_ok ? el("span", { class: "flag", title: "The history does not check out" }, icon("warn")) : null);
+      x && !x.history_ok ? el("span", { class: "flag", title: tr("shared.the_history_does_not_check_out") }, icon("warn")) : null);
     if (!open) return el("div", { class: "card compact", "data-card": "home" }, head);
-    const btn = x ? el("button", { class: "btn", text: "Export my home (.scifx)", onclick: () => this._exportHome(btn) }) : null;
+    const btn = x ? el("button", { class: "btn", text: tr("shared.export_my_home_scifx"), onclick: () => this._exportHome(btn) }) : null;
     return el("div", { class: "card", "data-card": "home" },
       head,
       el("p", { class: "muted small", text: x
-        ? "Xenia keeps a description of this home in the open .scifx format: what is here, who may do what, and what happened. It is yours, in your config folder, and goes with you. Another home names this one by the name above, for example to make it a co-owner."
-        : "Another home names this one by the name above, for example to make it a co-owner." }),
+        ? tr("shared.xenia_keeps_a_description_of_this")
+        : tr("shared.another_home_names_this_one_by") }),
       facts, btn ? el("div", { class: "actions" }, btn) : null, this._recoveryBox());
   }
 
@@ -1549,7 +1593,7 @@ class XeniaPanel extends HTMLElement {
     r.body = el("div", { hidden: true }, r.stage);
     r.paused = el("div", { "data-paused": "" });
     r.root = el("div", { class: "sub", "data-recovery": "" },
-      el("h3", { text: "Recovery kit" }),
+      el("h3", { text: tr("recovery.recovery_kit") }),
       el("div", { class: "row2 morehead" }, r.status, r.btn), r.body, r.paused);
     this._paintRecovery();
     return r.root;
@@ -1566,17 +1610,17 @@ class XeniaPanel extends HTMLElement {
     const { kit, paused, restore } = this._recState();
     let line;
     if (kit.state === "saved") {
-      line = `Saved ${whenIn(parseTime(kit.saved_at))}.`;
-      if (kit.rotated_at) line += ` Key last rotated ${whenIn(parseTime(kit.rotated_at))}.`;
+      line = tr("recovery.saved_when", { when: whenIn(parseTime(kit.saved_at)) });
+      if (kit.rotated_at) line += tr("recovery.key_last_rotated_when", { when: whenIn(parseTime(kit.rotated_at)) });
     } else if (kit.state === "made") {
-      line = "Made, but not confirmed as saved yet.";
+      line = tr("recovery.made_but_not_confirmed_as_saved");
     } else {
-      line = "Not saved yet. Without one, a lost or broken box means making every share again.";
+      line = tr("recovery.not_saved_yet_without_one_a");
     }
-    if (kit.key_rolled_back) line += " This box's key is older than one this home already used: rotate it.";
+    if (kit.key_rolled_back) line += tr("recovery.this_box_s_key_is_older");
     r.status.replaceChildren(kit.state === "saved" && !kit.key_rolled_back ? el("span", { text: line })
       : el("span", { class: "warnline", style: "margin:0;color:var(--p-warn)" }, icon("warn"), el("span", { text: line })));
-    r.btn.textContent = r.open ? "Hide" : (kit.state === "saved" ? "Kit and key" : "Make a kit");
+    r.btn.textContent = r.open ? tr("recovery.hide") : (kit.state === "saved" ? tr("recovery.kit_and_key") : tr("recovery.make_a_kit"));
     r.btn.setAttribute("aria-expanded", String(r.open));
     r.body.hidden = !r.open;
     if (r.open && !r.stage.childNodes.length) this._recMenu();
@@ -1585,15 +1629,15 @@ class XeniaPanel extends HTMLElement {
     const ul = el("ul", { class: "plist" });
     for (const p of paused) {
       ul.appendChild(el("li", null, el("div", { class: "who" }, el("b", { text: p.label || p.id }),
-        el("span", { class: "muted small", text: `${plural((p.control || []).length, "device", "devices")} to control, paused${p.since ? ` since ${whenIn(parseTime(p.since))}` : ""}` })),
-      el("button", { class: "btn", text: "Confirm", "data-fk": `home:pz:${p.id}`, onclick: (ev) => this._confirmPaused([p.id], ev.currentTarget) })));
+        el("span", { class: "muted small", text: tr("recovery.count_to_control_paused_since", { n: tr("recovery.n_devices", { n: (p.control || []).length }), since: p.since ? tr("recovery.since_when", { when: whenIn(parseTime(p.since)) }) : "" }) })),
+      el("button", { class: "btn", text: tr("recovery.confirm"), "data-fk": `home:pz:${p.id}`, onclick: (ev) => this._confirmPaused([p.id], ev.currentTarget) })));
     }
-    const from = restore && restore.from ? ` of ${whenIn(parseTime(restore.from))}` : "";
+    const from = restore && restore.from ? tr("recovery.of_when", { when: whenIn(parseTime(restore.from)) }) : "";
     r.paused.replaceChildren(el("div", { class: "sub" },
-      el("h3", { text: `Paused after a restore (${paused.length})` }),
-      el("p", { class: "muted small", text: `This home was restored from a backup${from}. Shares that may have changed since can see but not control until you confirm each one is still right. Turn off any you don't recognise.` }),
+      el("h3", { text: tr("recovery.paused_after_a_restore_paused_count", { paused_count: paused.length }) }),
+      el("p", { class: "muted small", text: tr("recovery.this_home_was_restored_from_a", { from }) }),
       ul,
-      paused.length > 1 ? el("div", { class: "actions" }, el("button", { class: "btn", text: "Confirm all", "data-fk": "home:pzall",
+      paused.length > 1 ? el("div", { class: "actions" }, el("button", { class: "btn", text: tr("recovery.confirm_all"), "data-fk": "home:pzall",
         onclick: (ev) => this._confirmPaused(paused.map((p) => p.id), ev.currentTarget) })) : null));
   }
 
@@ -1602,11 +1646,11 @@ class XeniaPanel extends HTMLElement {
     try {
       const r = await this._ws({ type: "xenia/guard_confirm", share_ids: ids });
       if (this._info) this._info.recovery = { kit: r.kit, paused: r.paused, restore: r.restore };
-      this._toast(r.confirmed && r.confirmed.length ? `Confirmed: control works again (${r.confirmed.length})` : "Nothing to confirm");
+      this._toast(r.confirmed && r.confirmed.length ? tr("recovery.confirmed_control_works_again_confirmed_count", { confirmed_count: r.confirmed.length }) : tr("recovery.nothing_to_confirm"));
       this._paintRecovery();
     } catch (e) {
       if (btn) btn.disabled = false;
-      this._showError(`Could not confirm: ${errText(e)}`);
+      this._showError(tr("recovery.could_not_confirm_error", { error: errText(e) }));
     }
     this._refresh();
   }
@@ -1635,13 +1679,13 @@ class XeniaPanel extends HTMLElement {
     const shares = (this._info && this._info.shares) || [];
     const fresh = kit.state === "none" && !shares.some((s) => s.status === "active" || s.status === "not_yet");
     const acts = el("div", { class: "actions" },
-      el("button", { class: kit.state === "saved" ? "btn" : "btn primary", text: kit.state === "saved" ? "Replace kit" : "Make a kit",
+      el("button", { class: kit.state === "saved" ? "btn" : "btn primary", text: kit.state === "saved" ? tr("recovery.replace_kit") : tr("recovery.make_a_kit"),
         onclick: () => this._recMake(kit.state === "saved") }),
-      kit.state === "saved" ? el("button", { class: "btn", text: "Rotate key now", onclick: () => this._recRotate() }) : null,
-      el("button", { class: "btn", text: fresh ? "Recover my home" : "Recover my home…",
+      kit.state === "saved" ? el("button", { class: "btn", text: tr("recovery.rotate_key_now"), onclick: () => this._recRotate() }) : null,
+      el("button", { class: "btn", text: fresh ? tr("recovery.recover_my_home") : tr("recovery.recover_my_home_2"),
         onclick: () => (fresh ? this._recRecover() : this._recRecoverAsk()) }));
     r.stage.replaceChildren(
-      el("p", { class: "muted small", text: "The kit is a small file plus a passphrase you keep apart from it. With both, a new box takes over this home: same name, the same homes linked to it. Keep the file off this box (a USB stick, a printout)." }),
+      el("p", { class: "muted small", text: tr("recovery.the_kit_is_a_small_file") }),
       acts);
   }
 
@@ -1650,12 +1694,12 @@ class XeniaPanel extends HTMLElement {
     const r = this._rec;
     const errEl = el("div", { class: "failure", role: "alert", hidden: true });
     const ok = el("button", { class: "btn primary", text: okText });
-    const cancel = el("button", { class: "btn", text: "Cancel", onclick: () => { r.stage.replaceChildren(); this._recMenu(); } });
+    const cancel = el("button", { class: "btn", text: tr("recovery.cancel"), onclick: () => { r.stage.replaceChildren(); this._recMenu(); } });
     ok.addEventListener("click", async () => {
       errEl.hidden = true;
       ok.disabled = true; cancel.disabled = true;
       const was = ok.textContent;
-      ok.textContent = "Working…";
+      ok.textContent = tr("recovery.working");
       try {
         await onOk((t) => { throw new Error(t); });
       } catch (e) {
@@ -1682,7 +1726,7 @@ class XeniaPanel extends HTMLElement {
   }
 
   _whyField(name, choices) {
-    const seg = el("div", { class: "seg", role: "group", "aria-label": "What happened" });
+    const seg = el("div", { class: "seg", role: "group", "aria-label": tr("recovery.what_happened") });
     for (const [v, t] of choices) {
       seg.appendChild(el("button", { "data-why": v, text: t, "aria-pressed": String(v === choices[0][0]),
         onclick: () => { for (const b of seg.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.why === v)); } }));
@@ -1691,19 +1735,19 @@ class XeniaPanel extends HTMLElement {
   }
 
   _recMake(replace) {
-    const [l1, p1] = this._pwField("kit-pw1", "Passphrase (10 or more characters)", "Something long you will remember");
-    const [l2, p2] = this._pwField("kit-pw2", "The same passphrase again");
-    this._recStep(replace ? "Replace the kit" : "Make a recovery kit",
-      replace ? "The old kit stops working. Save the new file and keep the passphrase apart from it."
-        : "Choose a passphrase you will remember. Nobody, not even Xenia, can open the kit without it.",
-      [l1, p1, l2, p2], "Make the kit", async (fail) => {
+    const [l1, p1] = this._pwField("kit-pw1", tr("recovery.passphrase_10_or_more_characters"), tr("recovery.something_long_you_will_remember"));
+    const [l2, p2] = this._pwField("kit-pw2", tr("recovery.the_same_passphrase_again"));
+    this._recStep(replace ? tr("recovery.replace_the_kit") : tr("recovery.make_a_recovery_kit"),
+      replace ? tr("recovery.the_old_kit_stops_working_save")
+        : tr("recovery.choose_a_passphrase_you_will_remember"),
+      [l1, p1, l2, p2], tr("recovery.make_the_kit"), async (fail) => {
         const pass = p1.value;
         const again = p2.value;
         p1.value = ""; p2.value = "";
-        if (pass.trim().length < 10) { p1.focus(); fail("Use a passphrase of at least 10 characters."); }
-        if (pass !== again) { p1.focus(); fail("The two passphrases are not the same. Type them again."); }
+        if (pass.trim().length < 10) { p1.focus(); fail(tr("recovery.use_a_passphrase_of_at_least")); }
+        if (pass !== again) { p1.focus(); fail(tr("recovery.the_two_passphrases_are_not_the")); }
         const res = await this._ws({ type: "xenia/kit_make", passphrase: pass });
-        this._recSave(res, replace ? "New kit made" : "Kit made");
+        this._recSave(res, replace ? tr("recovery.new_kit_made") : tr("recovery.kit_made"));
       });
   }
 
@@ -1722,7 +1766,7 @@ class XeniaPanel extends HTMLElement {
     };
     download();
     const word = el("input", { type: "text", id: "kit-check", maxlength: "12", autocomplete: "off", spellcheck: false,
-      placeholder: "six letters", style: "max-width:200px" });
+      placeholder: tr("recovery.six_letters"), style: "max-width:200px" });
     const file = el("input", { type: "file", id: "kit-file", accept: ".json,application/json" });
     const errEl = el("div", { class: "failure", role: "alert", hidden: true });
     const send = async (check) => {
@@ -1730,8 +1774,8 @@ class XeniaPanel extends HTMLElement {
       try {
         const rec = await this._ws({ type: "xenia/kit_confirm", check });
         if (this._info) this._info.recovery = rec;
-        r.stage.replaceChildren(el("p", { class: "success", text: "Kit saved. Keep the passphrase apart from the file." }),
-          el("div", { class: "actions" }, el("button", { class: "btn", text: "Done", onclick: () => this._toggleRec(false) })));
+        r.stage.replaceChildren(el("p", { class: "success", text: tr("recovery.kit_saved_keep_the_passphrase_apart") }),
+          el("div", { class: "actions" }, el("button", { class: "btn", text: tr("recovery.done"), onclick: () => this._toggleRec(false) })));
         this._paintRecovery();
         this._refresh();
       } catch (e) {
@@ -1743,20 +1787,20 @@ class XeniaPanel extends HTMLElement {
       const f = file.files && file.files[0];
       if (!f) return;
       const check = await kitCheck(new Uint8Array(await f.arrayBuffer()));
-      if (!check) { errEl.textContent = "This browser can't read the file here. Type the check word instead."; errEl.hidden = false; return; }
+      if (!check) { errEl.textContent = tr("recovery.this_browser_can_t_read_the"); errEl.hidden = false; return; }
       send(check);
     });
     r.stage.replaceChildren(
       el("p", { class: "success", text: `${title}: ${name}` }),
       ...(extra || []),
-      el("p", { class: "small", text: "Your browser saved the file. Move a copy off this box. Then show Xenia it was saved: choose the saved file, or type its check word." }),
-      el("p", { class: "small" }, "Check word: ", el("span", { class: "code", "data-check": "", text: res.check }),
-        el("span", { class: "muted", text: " (write it on a printed copy)" })),
-      el("label", { class: "field", for: "kit-file", text: "The file you saved" }), file,
-      el("label", { class: "field", for: "kit-check", text: "Or its check word" }),
+      el("p", { class: "small", text: tr("recovery.your_browser_saved_the_file_move") }),
+      el("p", { class: "small" }, tr("recovery.check_word"), el("span", { class: "code", "data-check": "", text: res.check }),
+        el("span", { class: "muted", text: tr("recovery.write_it_on_a_printed_copy") })),
+      el("label", { class: "field", for: "kit-file", text: tr("recovery.the_file_you_saved") }), file,
+      el("label", { class: "field", for: "kit-check", text: tr("recovery.or_its_check_word") }),
       el("div", { class: "addrow" }, word,
-        el("button", { class: "btn primary", text: "Confirm", onclick: () => send(word.value.trim().toLowerCase()) }),
-        el("button", { class: "btn", text: "Download again", onclick: download })),
+        el("button", { class: "btn primary", text: tr("recovery.confirm"), onclick: () => send(word.value.trim().toLowerCase()) }),
+        el("button", { class: "btn", text: tr("recovery.download_again"), onclick: download })),
       errEl);
     this._paintRecovery();
   }
@@ -1772,23 +1816,23 @@ class XeniaPanel extends HTMLElement {
   }
 
   _recRotate() {
-    const [lk, kitIn] = this._fileField("rot-kit", "The kit file", ".json,application/json");
-    const [lp, pw] = this._pwField("rot-pw", "Its passphrase");
-    const [lw, why] = this._whyField("Why", [["routine", "Routine"], ["stolen", "The box or the key may be stolen"]]);
-    const [ln, npw] = this._pwField("rot-new", "New passphrase for the next kit (optional, else the same)");
-    this._recStep("Rotate key now",
-      "The kit's key takes over and the old one is retired; every share is signed again. Linked homes are told and follow the new key; phones keep working. The kit you use is spent: a new one comes back to save.",
-      [lk, kitIn, lp, pw, lw, why, ln, npw], "Rotate the key", async (fail) => {
+    const [lk, kitIn] = this._fileField("rot-kit", tr("recovery.the_kit_file"), ".json,application/json");
+    const [lp, pw] = this._pwField("rot-pw", tr("recovery.its_passphrase"));
+    const [lw, why] = this._whyField(tr("recovery.why"), [["routine", tr("recovery.routine")], ["stolen", tr("recovery.the_box_or_the_key_may")]]);
+    const [ln, npw] = this._pwField("rot-new", tr("recovery.new_passphrase_for_the_next_kit"));
+    this._recStep(tr("recovery.rotate_key_now"),
+      tr("recovery.the_kit_s_key_takes_over"),
+      [lk, kitIn, lp, pw, lw, why, ln, npw], tr("recovery.rotate_the_key"), async (fail) => {
         const kit = await this._readFile(kitIn, "text");
-        if (!kit) fail("Choose the kit file.");
+        if (!kit) fail(tr("recovery.choose_the_kit_file"));
         const pass = pw.value, next = npw.value;
         pw.value = ""; npw.value = "";
-        if (!pass) fail("Type the kit's passphrase.");
+        if (!pass) fail(tr("recovery.type_the_kit_s_passphrase"));
         const w = why.querySelector("[aria-pressed=true]").dataset.why;
         const msg = { type: "xenia/rotate", kit, passphrase: pass, why: w };
         if (next) msg.new_passphrase = next;
         const res = await this._ws(msg);
-        this._recSave(res, `Key rotated. New kit`);
+        this._recSave(res, tr("recovery.key_rotated_new_kit", {  }));
       });
   }
 
@@ -1796,27 +1840,27 @@ class XeniaPanel extends HTMLElement {
     const n = ((this._info && this._info.shares) || []).filter((s) => s.status === "active" || s.status === "not_yet").length;
     const r = this._rec;
     r.stage.replaceChildren(
-      el("p", { class: "step", style: "margin-top:12px", text: "Recover my home" }),
-      el("div", { class: "warnline" }, icon("warn"), el("span", { text: `This is for a NEW box taking over a home whose box was lost or stolen. This box already is a home${n ? ` with ${plural(n, "share", "shares")} on` : ""}: recovering makes it the home in the kit and ends every share it holds.` })),
+      el("p", { class: "step", style: "margin-top:12px", text: tr("recovery.recover_my_home") }),
+      el("div", { class: "warnline" }, icon("warn"), el("span", { text: tr("recovery.this_is_for_a_new_box", { n: n ? tr("recovery.with_count_on", { n: tr("recovery.n_shares", { n: n }) }) : "" }) })),
       el("div", { class: "actions" },
-        el("button", { class: "btn", text: "Cancel", onclick: () => { r.stage.replaceChildren(); this._recMenu(); } }),
-        el("button", { class: "btn danger", text: "Continue", onclick: () => this._recRecover() })));
+        el("button", { class: "btn", text: tr("recovery.cancel"), onclick: () => { r.stage.replaceChildren(); this._recMenu(); } }),
+        el("button", { class: "btn danger", text: tr("recovery.continue"), onclick: () => this._recRecover() })));
   }
 
   _recRecover() {
-    const [lk, kitIn] = this._fileField("rec-kit", "The kit file", ".json,application/json");
-    const [lp, pw] = this._pwField("rec-pw", "Its passphrase");
-    const [lw, why] = this._whyField("What happened to the old box", [["lost", "Lost or broken"], ["stolen", "Stolen"]]);
-    const [le, zipIn] = this._fileField("rec-zip", "Export my home (.zip, optional)", ".zip,application/zip");
-    const [ln, npw] = this._pwField("rec-new", "New passphrase for the next kit (optional, else the same)");
-    this._recStep("Recover my home",
-      "This box becomes the home in the kit: the same name, so homes linked to it can follow. Its old shares were on the lost box and are ended; you send new links.",
-      [lk, kitIn, lp, pw, lw, why, le, zipIn, ln, npw], "Recover", async (fail) => {
+    const [lk, kitIn] = this._fileField("rec-kit", tr("recovery.the_kit_file"), ".json,application/json");
+    const [lp, pw] = this._pwField("rec-pw", tr("recovery.its_passphrase"));
+    const [lw, why] = this._whyField(tr("recovery.what_happened_to_the_old_box"), [["lost", tr("recovery.lost_or_broken")], ["stolen", tr("recovery.stolen")]]);
+    const [le, zipIn] = this._fileField("rec-zip", tr("recovery.export_my_home_zip_optional"), ".zip,application/zip");
+    const [ln, npw] = this._pwField("rec-new", tr("recovery.new_passphrase_for_the_next_kit"));
+    this._recStep(tr("recovery.recover_my_home"),
+      tr("recovery.this_box_becomes_the_home_in"),
+      [lk, kitIn, lp, pw, lw, why, le, zipIn, ln, npw], tr("recovery.recover"), async (fail) => {
         const kit = await this._readFile(kitIn, "text");
-        if (!kit) fail("Choose the kit file.");
+        if (!kit) fail(tr("recovery.choose_the_kit_file"));
         const pass = pw.value, next = npw.value;
         pw.value = ""; npw.value = "";
-        if (!pass) fail("Type the kit's passphrase.");
+        if (!pass) fail(tr("recovery.type_the_kit_s_passphrase"));
         // An upload, not a websocket message: an export of a home with history is past what one message carries.
         const form = new FormData();
         form.append("kit", kit);
@@ -1827,22 +1871,22 @@ class XeniaPanel extends HTMLElement {
         const resp = await this._hass.fetchWithAuth("/api/xenia-recover", { method: "POST", body: form });
         let res = {};
         try { res = await resp.json(); } catch (_) { /* not JSON */ }
-        if (!resp.ok || !res.ok) fail(res.say || `HTTP ${resp.status}`);
+        if (!resp.ok || !res.ok) fail(res.say || tr("recovery.http_status", { status: resp.status }));
         const ended = (res.ended || []).length;
-        this._recSave(res, "Home recovered. New kit", [el("p", { class: "small", text:
-          `This box is now ${res.authority}. ${ended ? `${plural(ended, "share", "shares")} from the old box ended: send new links.` : "No shares had to be ended."}${(Array.isArray(res.set_aside) ? res.set_aside.length : res.set_aside) ? " What was here before was set aside, not deleted." : ""}` })]);
+        this._recSave(res, tr("recovery.home_recovered_new_kit"), [el("p", { class: "small", text:
+          tr("recovery.this_box_is_now_authority_ended", { authority: res.authority, ended: ended ? tr("recovery.count_from_the_old_box_ended", { n: tr("recovery.n_shares", { n: ended }) }) : tr("recovery.no_shares_had_to_be_ended"), set_aside: (Array.isArray(res.set_aside) ? res.set_aside.length : res.set_aside) ? tr("recovery.what_was_here_before_was_set") : "" }) })]);
       });
   }
 
   async _exportHome(btn) {
     btn.disabled = true;
     const was = btn.textContent;
-    btn.textContent = "Exporting…";
+    btn.textContent = tr("recovery.exporting");
     try {
       // A plain download: a websocket message cannot carry a home with months of history.
       const res = await this._hass.fetchWithAuth("/api/xenia-export");
       if (!res.ok) {
-        let say = `HTTP ${res.status}`;
+        let say = tr("recovery.http_status", { status: res.status });
         try { say = (await res.json()).say || say; } catch (_) { /* not JSON */ }
         throw new Error(say);
       }
@@ -1854,9 +1898,9 @@ class XeniaPanel extends HTMLElement {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
-      this._toast("Exported");
+      this._toast(tr("recovery.exported"));
     } catch (e) {
-      this._toast(`Could not export: ${errText(e)}`);
+      this._toast(tr("recovery.could_not_export_error", { error: errText(e) }));
     } finally {
       btn.disabled = false;
       btn.textContent = was;
@@ -1866,17 +1910,17 @@ class XeniaPanel extends HTMLElement {
   /** One line for a folded share: what, access, until when, who. */
   _shareSummary(s, live) {
     const names = (s.entities || []).map((e) => e.name || e.entity_id);
-    const what = names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ") || "Nothing";
+    const what = names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ") || tr("share_card.nothing");
     const ctl = (s.entities || []).filter((e) => e.access === "control").length;
-    const access = ctl === 0 ? "see only" : ctl === names.length ? "can control" : `controls ${ctl} of ${names.length}`;
+    const access = ctl === 0 ? tr("share_card.see_only") : ctl === names.length ? tr("share_card.can_control") : tr("share_card.controls_ctl_of_names_count", { n: ctl, names_count: names.length });
     const until = parseTime(s.until);
     let when;
-    if (s.status === "revoked") when = "turned off";
-    else if (until) when = until.getTime() > Date.now() ? `ends in ${fmtLeft(until.getTime() - Date.now())}` : "ended";
-    else when = live ? "no end" : "ended";
+    if (s.status === "revoked") when = tr("share_card.turned_off");
+    else if (until) when = until.getTime() > Date.now() ? tr("share_card.ends_in_left", { left: fmtLeft(until.getTime() - Date.now()) }) : tr("share_card.ended");
+    else when = live ? tr("share_card.no_end") : tr("share_card.ended");
     const bits = [what, access, when];
-    if (s.public) bits.push("public");
-    else if (s.auth) bits.push(plural(activePeople(s).length, "person", "people"));
+    if (s.public) bits.push(tr("share_card.is_public"));
+    else if (s.auth) bits.push(tr("share_card.n_people", { n: activePeople(s).length }));
     return bits.join(" · ");
   }
 
@@ -1884,13 +1928,13 @@ class XeniaPanel extends HTMLElement {
     const live = s.status === "active" || s.status === "not_yet";
     const broken = s.verified === false;
     const paused = live && !broken && s.paused;
-    const [statusText, statusCls] = broken && live ? ["Not valid", "warn"]
-      : paused ? ["Paused", "warn"] : (STATUS[s.status] || [s.status, "muted"]);
+    const [statusText, statusCls] = broken && live ? [tr("share_card.not_valid"), "warn"]
+      : paused ? [tr("share_card.paused"), "warn"] : (STATUS()[s.status] || [s.status, "muted"]);
     const open = this.expandAll || this._cardOpen.has(s.id);
     const card = el("div", { class: open ? "card" : "card compact", "data-share": s.id });
-    const flag = live && !broken && s.needs_kit ? "Can unlock or open something; this home has no recovery kit yet" : null;
+    const flag = live && !broken && s.needs_kit ? tr("share_card.can_unlock_or_open_something_this") : null;
     card.appendChild(el("button", { class: "rowbtn share-head", "aria-expanded": String(open), "data-fk": `${s.id}:open`,
-      title: open ? "Close" : "Open this share",
+      title: open ? tr("share_card.close") : tr("share_card.open_this_share"),
       onclick: () => { if (this._cardOpen.has(s.id)) this._cardOpen.delete(s.id); else this._cardOpen.add(s.id); this._renderShared(); } },
       icon("chev", "chev"),
       el("span", { class: "label", text: s.label }),
@@ -1903,104 +1947,104 @@ class XeniaPanel extends HTMLElement {
     const fact = (k, v) => { facts.append(el("dt", { text: k }), typeof v === "string" ? el("dd", { text: v }) : el("dd", null, v)); };
     const names = s.entities.map((e) => e.name || e.entity_id);
     const shown = names.slice(0, 3).join(", ");
-    let what = names.length > 3 ? `${shown} +${names.length - 3} more` : shown || "Nothing";
-    if (s.follows) what += " · follows its dashboard view";
-    else if (s.source && s.source.view !== undefined) what += " · laid out like a dashboard view";
-    fact("What", what);
+    let what = names.length > 3 ? tr("share_card.shown_length_more", { shown, more: names.length - 3 }) : shown || tr("share_card.nothing");
+    if (s.follows) what += tr("share_card.follows_its_dashboard_view");
+    else if (s.source && s.source.view !== undefined) what += tr("share_card.laid_out_like_a_dashboard_view");
+    fact(tr("share_card.what"), what);
     if (s.follows && s.unshared && s.unshared.length) {
       const un = s.unshared.map((eid) => friendly(this._hass, eid));
-      const list = un.length > 3 ? `${un.slice(0, 3).join(", ")} +${un.length - 3} more` : un.join(", ");
-      fact("Not shared yet", `${list}. On the dashboard view, but not in this share. Edit the share to add them.`);
+      const list = un.length > 3 ? tr("share_card.slice_length_more", { shown: un.slice(0, 3).join(", "), more: un.length - 3 }) : un.join(", ");
+      fact(tr("share_card.not_shared_yet"), tr("share_card.list_on_the_dashboard_view_but", { list }));
     }
     const ctl = s.entities.filter((e) => e.access === "control").length;
-    fact("Access", ctl === 0 ? "See only" : ctl === s.entities.length ? "Can control" : `Can control ${ctl} of ${s.entities.length}, the rest see only`);
+    fact(tr("share_card.access"), ctl === 0 ? tr("share_card.see_only_2") : ctl === s.entities.length ? tr("share_card.can_control_2") : tr("share_card.can_control_ctl_of_entities_count_the", { n: ctl, entities_count: s.entities.length }));
     const until = parseTime(s.until);
     if (s.status === "revoked") {
-      fact("When", `Turned off ${fmtWhen(parseTime(s.revoked))}`);
+      fact(tr("share_card.when"), tr("share_card.turned_off_when", { when: fmtWhen(parseTime(s.revoked)) }));
     } else if (until) {
-      fact("When", el("span", { "data-until": s.until }));
+      fact(tr("share_card.when"), el("span", { "data-until": s.until }));
     } else {
-      fact("When", live ? "No end date. Stays on until you turn it off." : "No end date");
+      fact(tr("share_card.when"), live ? tr("share_card.no_end_date_stays_on_until") : tr("share_card.no_end_date"));
     }
     const onLink = s.home;
-    let uses = s.uses ? (s.uses === 1 ? "Opened once" : `Opened ${s.uses} times`)
-      : (onLink && onLink.key_id ? `In use by ${onLink.name || "a home"}` : "Not opened yet");
-    if (s.max_uses) uses += ` (limit ${s.max_uses})`;
-    fact("Use", uses);
-    if (s.last_used) fact("Last used", fmtWhen(parseTime(s.last_used)));
+    let uses = s.uses ? (s.uses === 1 ? tr("share_card.opened_once") : tr("share_card.opened_uses_times", { uses: s.uses }))
+      : (onLink && onLink.key_id ? tr("share_card.in_use_by_name", { name: onLink.name || tr("share_card.a_home") }) : tr("share_card.not_opened_yet"));
+    if (s.max_uses) uses += tr("share_card.limit_max_uses", { max_uses: s.max_uses });
+    fact(tr("share_card.use"), uses);
+    if (s.last_used) fact(tr("share_card.last_used"), fmtWhen(parseTime(s.last_used)));
     if (s.outside && s.outside.at) {
-      fact("From outside", `Last opened from outside ${agoText(parseTime(s.outside.at))}, over ${s.outside.https ? "https" : "plain http (not encrypted)"}${s.outside.by === "home" ? ", by a home" : ""}`);
+      fact(tr("share_card.from_outside"), tr("share_card.last_opened_from_outside_ago_over", { ago: agoText(parseTime(s.outside.at)), how: s.outside.https ? "https" : tr("share_card.plain_http_not_encrypted"), by: s.outside.by === "home" ? tr("share_card.by_a_home") : "" }));
     } else if (live && !broken && (s.uses || (onLink && onLink.key_id))) {
-      fact("From outside", "Not opened from outside your home network yet");
+      fact(tr("share_card.from_outside"), tr("share_card.not_opened_from_outside_your_home"));
     }
     const ad = s.address || {};
     if (ad.mode && ad.mode !== "auto") {
-      fact("Link address", `${(ADDRESS_CHOICES.find(([k]) => k === ad.mode) || [0, ad.mode])[1]}${ad.base ? `: ${ad.base}` : ""}${ad.say ? `. ${ad.say}` : ""}`);
+      fact(tr("share_card.link_address"), `${(ADDRESS_CHOICES().find(([k]) => k === ad.mode) || [0, ad.mode])[1]}${ad.base ? `: ${ad.base}` : ""}${ad.say ? `. ${ad.say}` : ""}`);
     }
     const people = activePeople(s);
     if (s.public) {
-      fact("Public", "Anyone with the link can see. Nobody can control.");
+      fact(tr("share_card.public"), tr("share_card.anyone_with_the_link_can_see"));
     } else if (s.auth) {
-      fact("Sign-in", people.length
-        ? `Asks for a code. ${plural(people.length, "person", "people")}: ${people.map((p) => p.name).join(", ")}`
-        : "Asks for a code. Nobody added yet, so nobody can get in.");
+      fact(tr("share_card.sign_in"), people.length
+        ? tr("share_card.asks_for_a_code_count_map", { n: tr("share_card.n_people", { n: people.length }), people: people.map((p) => p.name).join(", ") })
+        : tr("share_card.asks_for_a_code_nobody_added"));
     } else {
-      fact("Sign-in", "No code. Anyone with the link can use it.");
+      fact(tr("share_card.sign_in"), tr("share_card.no_code_anyone_with_the_link"));
     }
     const lim = s.limits || {};
-    const load = [EVERY_SAY[lim.every] ? `Updates ${EVERY_SAY[lim.every]}` : "Live updates"];
-    if (lim.watchers) load.push(`at most ${lim.watchers} watching at once`);
-    if (live && s.watching) load.push(`${s.watching} watching now`);
-    if (lim.per_minute) load.push(`${lim.per_minute} requests a minute from one place`);
-    if (lim.quiet) load.push("opens counted per hour");
-    fact("Load", load.join(" · "));
-    if (lim.announce_quiet) fact("Messages", `No spoken messages ${String(lim.announce_quiet).replace("-", " until ")}`);   // announce-seam
+    const load = [EVERY_SAY()[lim.every] ? tr("share_card.updates_every_say", { every: EVERY_SAY()[lim.every] }) : tr("share_card.live_updates")];
+    if (lim.watchers) load.push(tr("share_card.at_most_watchers_watching_at_once", { watchers: lim.watchers }));
+    if (live && s.watching) load.push(tr("share_card.watching_watching_now", { watching: s.watching }));
+    if (lim.per_minute) load.push(tr("share_card.per_minute_requests_a_minute_from_one", { per_minute: lim.per_minute }));
+    if (lim.quiet) load.push(tr("share_card.opens_counted_per_hour"));
+    fact(tr("share_card.load"), load.join(" · "));
+    if (lim.announce_quiet) fact(tr("share_card.messages"), tr("share_card.no_spoken_messages_announce_quiet", { announce_quiet: String(lim.announce_quiet).replace("-", " until ") }));   // announce-seam
     const ht = historyText(s.history);
-    if (ht) fact("History", ht);
+    if (ht) fact(tr("share_card.history"), ht);
     // The limits on this share, one line each.
     const nm = (eid) => ((s.entities || []).find((x) => x.entity_id === eid) || {}).name || eid;
     const ranges = (s.entities || []).filter((x) => x.clamp && Object.keys(x.clamp).length)
       .map((x) => `${nm(x.entity_id)}: ${Object.entries(x.clamp).map(([k, r]) => `${k.replace(/_/g, " ")} ${r[0]}–${r[1]}`).join(", ")}`);
-    if (ranges.length) fact("Limits", ranges.join(" · "));
+    if (ranges.length) fact(tr("share_card.limits"), ranges.join(" · "));
     const again = (s.entities || []).filter((x) => x.confirm).map((x) => nm(x.entity_id));
-    if (again.length) fact("Code again", `Asked on every use of ${again.join(", ")}`);
+    if (again.length) fact(tr("share_card.code_again"), tr("share_card.asked_on_every_use_of_join", { names: again.join(", ") }));
     const wins = activePeople(s).filter((p) => (p.windows || []).length)
       .map((p) => `${p.name}: ${winText(p.windows)}`);
-    if (wins.length) fact("Times", wins.join(" · "));
-    if (s.opens_on && s.opens_on.entity_id) fact("Opens on", `Control only while ${s.opens_on.label || s.opens_on.entity_id} is ${s.opens_on.state}`);
-    if (s.presence === "zone") fact("Presence", "Home / away / a named zone only. No position, no history");
-    if (s.stats_only && s.stats_only.every) fact("Summaries", `Hourly min / mean / max of the last ${s.stats_only.hours === 168 ? "7 days" : "24 hours"}; never the reading itself`);
-    if ((s.credentials || []).length) fact("Wi-Fi", s.credentials.map((c) => c.ssid).join(", ") + " (password shown only on the page, on request)");
+    if (wins.length) fact(tr("share_card.times"), wins.join(" · "));
+    if (s.opens_on && s.opens_on.entity_id) fact(tr("share_card.opens_on"), tr("share_card.control_only_while_label_is_state", { label: s.opens_on.label || s.opens_on.entity_id, state: s.opens_on.state }));
+    if (s.presence === "zone") fact(tr("share_card.presence"), tr("share_card.home_away_a_named_zone_only"));
+    if (s.stats_only && s.stats_only.every) fact(tr("share_card.summaries"), tr("share_card.hourly_min_mean_max_of_the", { hours: s.stats_only.hours === 168 ? tr("share_card.n7_days") : tr("share_card.n24_hours") }));
+    if ((s.credentials || []).length) fact(tr("share_card.wi_fi"), s.credentials.map((c) => c.ssid).join(", ") + tr("share_card.password_shown_only_on_the_page"));
     const hm = s.home;
-    if (live && !broken && hm) fact(hm.co_owner ? "Co-owner home" : "Home on this link", this._homeFact(s, hm));
+    if (live && !broken && hm) fact(hm.co_owner ? tr("share_card.co_owner_home") : tr("share_card.home_on_this_link"), this._homeFact(s, hm));
     if (s.link_made && s.link_made.at) {
-      fact("New link", `Made ${fmtWhen(parseTime(s.link_made.at)).replace(/\.$/, "")}${{ switch: " from its switch", restore: " after a backup was restored" }[s.link_made.by] || ""}. The links before it no longer work.`);
+      fact(tr("share_card.new_link"), tr("share_card.made_when_value_the_links_before", { when: fmtWhen(parseTime(s.link_made.at)).replace(/\.$/, ""), switch: { switch: tr("share_card.from_its_switch"), restore: tr("share_card.after_a_backup_was_restored") }[s.link_made.by] || "" }));
     }
     if (s.status === "revoked" && s.verified !== false) {
-      fact("Turning on", s.back_on === "same" ? "Turns on with the same link (you chose this)" : "Turns on with a new link (recommended)");
+      fact(tr("share_card.turning_on"), s.back_on === "same" ? tr("share_card.turns_on_with_the_same_link") : tr("share_card.turns_on_with_a_new_link"));
     }
     if (s.switch) {
-      fact("Switch", `${s.switch.entity_id || "A switch"} in Home Assistant. Anyone who can see it can turn this share on (always with a new link) or off.${s.switch.notify ? ` The new link is sent with ${s.switch.notify}.` : " The new link is shown only here."}`);
+      fact(tr("share_card.switch"), tr("share_card.entity_id_in_home_assistant_anyone_who", { entity_id: s.switch.entity_id || tr("share_card.a_switch"), notify: s.switch.notify ? tr("share_card.the_new_link_is_sent_with", { notify: s.switch.notify }) : tr("share_card.the_new_link_is_shown_only") }));
     }
-    if (s.edited) fact("Changed", fmtWhen(parseTime(s.edited)));
+    if (s.edited) fact(tr("share_card.changed"), fmtWhen(parseTime(s.edited)));
     card.appendChild(facts);
 
     if (paused) {
       const p = s.paused || {};
       card.appendChild(el("div", { class: "warnline", style: "color:var(--p-warn)" }, icon("warn"),
-        el("span", { text: `Paused after a restore${p.from ? ` from a backup of ${whenIn(parseTime(p.from))}` : ""}: it can see, not control, until you confirm it is still right. ` },
-          el("button", { class: "disc", text: "Confirm", "data-fk": `${s.id}:pzc`, onclick: (ev) => this._confirmPaused([s.id], ev.currentTarget) }))));
+        el("span", { text: tr("share_card.paused_after_a_restore_from_it", { from: p.from ? tr("share_card.from_a_backup_of_when", { when: whenIn(parseTime(p.from)) }) : "" }) },
+          el("button", { class: "disc", text: tr("share_card.confirm"), "data-fk": `${s.id}:pzc`, onclick: (ev) => this._confirmPaused([s.id], ev.currentTarget) }))));
     }
     if (live && !broken && s.needs_kit) {
       card.appendChild(el("div", { class: "warnline", style: "color:var(--p-warn)" }, icon("warn"),
-        el("span", { text: "This can unlock or open something, and this home has no recovery kit yet. " },
-          el("button", { class: "disc", text: "Make a kit", "data-fk": `${s.id}:kit`, onclick: () => this._openRecovery() }))));
+        el("span", { text: tr("share_card.this_can_unlock_or_open_something") },
+          el("button", { class: "disc", text: tr("share_card.make_a_kit"), "data-fk": `${s.id}:kit`, onclick: () => this._openRecovery() }))));
     }
     if (broken) {
       card.appendChild(el("div", { class: "warnline" }, icon("warn"),
         el("span", { text: live
-          ? "This share was changed outside Home Assistant and is no longer valid. Nobody can use it. Turn it off, remove it, and make a new one."
-          : "This share was changed outside Home Assistant and is no longer valid." })));
+          ? tr("share_card.this_share_was_changed_outside_home")
+          : tr("share_card.this_share_was_changed_outside_home_2") })));
     }
 
     const acts = el("div", { class: "actions" });
@@ -2009,32 +2053,32 @@ class XeniaPanel extends HTMLElement {
     if (!live && back.length) {
       // Bring an ended share back: the way that fits how it ended comes first.
       const ways = el("div", { class: "ways" });
-      if (back.includes("extend")) ways.appendChild(el("button", { class: "btn primary", text: "Extend", "data-fk": fk("extend"), onclick: () => this._extendDialog(s) }));
-      if (back.includes("add_opens")) ways.appendChild(el("button", { class: "btn primary", text: "Add opens", "data-fk": fk("opens"), onclick: () => this._opensDialog(s) }));
+      if (back.includes("extend")) ways.appendChild(el("button", { class: "btn primary", text: tr("share_card.extend"), "data-fk": fk("extend"), onclick: () => this._extendDialog(s) }));
+      if (back.includes("add_opens")) ways.appendChild(el("button", { class: "btn primary", text: tr("share_card.add_opens"), "data-fk": fk("opens"), onclick: () => this._opensDialog(s) }));
       // A turned-off share: the share's own choice comes first (a new link unless the owner chose the same link).
-      const turnNew = el("button", { class: back[0] === "turn_on_new_link" ? "btn primary" : "btn", text: "Turn on with a new link", "data-fk": fk("onnew"), onclick: () => this._onNewLinkDialog(s) });
-      const turnSame = el("button", { class: back[0] === "turn_on_again" ? "btn primary" : "disc", text: "Turn on again (same link)…", "data-fk": fk("onagain"), onclick: () => this._onAgainDialog(s) });
+      const turnNew = el("button", { class: back[0] === "turn_on_new_link" ? "btn primary" : "btn", text: tr("share_card.turn_on_with_a_new_link"), "data-fk": fk("onnew"), onclick: () => this._onNewLinkDialog(s) });
+      const turnSame = el("button", { class: back[0] === "turn_on_again" ? "btn primary" : "disc", text: tr("share_card.turn_on_again_same_link"), "data-fk": fk("onagain"), onclick: () => this._onAgainDialog(s) });
       for (const w of back) {
         if (w === "turn_on_new_link") ways.appendChild(turnNew);
         if (w === "turn_on_again") ways.appendChild(turnSame);
       }
-      if (back.includes("share_again")) ways.appendChild(el("button", { class: back.length && (back[0] === "share_again") ? "btn primary" : "btn", text: "Share again", "data-fk": fk("again"), onclick: () => this._againDialog(s) }));
+      if (back.includes("share_again")) ways.appendChild(el("button", { class: back.length && (back[0] === "share_again") ? "btn primary" : "btn", text: tr("share_card.share_again"), "data-fk": fk("again"), onclick: () => this._againDialog(s) }));
       acts.appendChild(ways);
     }
     if (live && !broken && s.link) {
       acts.append(
-        el("button", { class: "btn", text: "Copy link", "data-fk": fk("copy"), onclick: () => this._copy(s.link) }),
-        el("button", { class: "btn", text: "Show QR", "data-fk": fk("qr"), onclick: () => this._showQr(s) }));
-      if (navigator.share) acts.appendChild(el("button", { class: "btn", text: "Share…", "data-fk": fk("share"), onclick: () => this._nativeShare(s) }));
+        el("button", { class: "btn", text: tr("share_card.copy_link"), "data-fk": fk("copy"), onclick: () => this._copy(s.link) }),
+        el("button", { class: "btn", text: tr("share_card.show_qr"), "data-fk": fk("qr"), onclick: () => this._showQr(s) }));
+      if (navigator.share) acts.appendChild(el("button", { class: "btn", text: tr("share_card.share"), "data-fk": fk("share"), onclick: () => this._nativeShare(s) }));
     }
     if (live && !broken && s.status !== "revoked") {
-      acts.appendChild(el("button", { class: "btn", text: "New link…", "data-fk": fk("newlink"), onclick: () => this._confirmNewLink(s) }));
+      acts.appendChild(el("button", { class: "btn", text: tr("share_card.new_link_2"), "data-fk": fk("newlink"), onclick: () => this._confirmNewLink(s) }));
     }
     const pOpen = this._peopleOpen.has(s.id);
     if (live && !broken) {
-      acts.appendChild(el("button", { class: "btn", text: "Edit", "data-fk": fk("edit"), onclick: () => this._startEdit(s) }));
+      acts.appendChild(el("button", { class: "btn", text: tr("share_card.edit"), "data-fk": fk("edit"), onclick: () => this._startEdit(s) }));
       acts.appendChild(el("button", {
-        class: "btn", text: pOpen ? "Hide sign-in" : (people.length ? `Sign-in and people (${people.length})` : "Sign-in and people"),
+        class: "btn", text: pOpen ? tr("share_card.hide_sign_in") : (people.length ? tr("share_card.sign_in_and_people_people_count", { people_count: people.length }) : tr("share_card.sign_in_and_people")),
         "aria-expanded": String(pOpen), "data-fk": fk("ppl"),
         onclick: () => { if (pOpen) this._peopleOpen.delete(s.id); else this._peopleOpen.add(s.id); this._renderShared(); },
       }));
@@ -2042,23 +2086,23 @@ class XeniaPanel extends HTMLElement {
     // push-seam: the share's notifications (push_panel.js, loaded when first opened)
     const nOpen = !!(this._pushOpen && this._pushOpen.has(s.id));
     if (live && !broken && !s.public) {
-      acts.appendChild(el("button", { class: "btn", text: nOpen ? "Hide notifications" : "Notifications",
+      acts.appendChild(el("button", { class: "btn", text: nOpen ? tr("share_card.hide_notifications") : tr("share_card.notifications"),
         "aria-expanded": String(nOpen), "data-fk": fk("push"),
         onclick: () => { this._pushOpen = this._pushOpen || new Set(); if (nOpen) this._pushOpen.delete(s.id); else this._pushOpen.add(s.id); this._renderShared(); } }));
     }
     const isOpen = this._open.has(s.id);
     acts.appendChild(el("button", {
-      class: "btn", text: isOpen ? "Hide activity" : "Activity", "aria-expanded": String(isOpen), "data-fk": fk("act"),
+      class: "btn", text: isOpen ? tr("share_card.hide_activity") : tr("share_card.activity"), "aria-expanded": String(isOpen), "data-fk": fk("act"),
       onclick: () => this._toggleLedger(s.id),
     }));
     if (s.verified !== false && !(s.home && s.home.co_owner)) {
-      acts.appendChild(el("button", { class: "btn", text: "Save as ready-made", "data-fk": fk("preset"), onclick: () => this._presetSaveDialog(s) }));
-      acts.appendChild(el("button", { class: "btn", text: "Turning on and off", "data-fk": fk("onoff"), onclick: () => this._onOffDialog(s) }));
+      acts.appendChild(el("button", { class: "btn", text: tr("share_card.save_as_ready_made"), "data-fk": fk("preset"), onclick: () => this._presetSaveDialog(s) }));
+      acts.appendChild(el("button", { class: "btn", text: tr("share_card.turning_on_and_off"), "data-fk": fk("onoff"), onclick: () => this._onOffDialog(s) }));
     }
     if (live) {
-      acts.appendChild(el("button", { class: "btn danger", text: "Turn off", "data-fk": fk("off"), onclick: () => this._confirmRevoke(s) }));
+      acts.appendChild(el("button", { class: "btn danger", text: tr("share_card.turn_off"), "data-fk": fk("off"), onclick: () => this._confirmRevoke(s) }));
     } else {
-      acts.appendChild(el("button", { class: "btn danger", text: "Remove", "data-fk": fk("rm"), onclick: () => this._confirmDelete(s) }));
+      acts.appendChild(el("button", { class: "btn danger", text: tr("share_card.remove"), "data-fk": fk("rm"), onclick: () => this._confirmDelete(s) }));
     }
     card.appendChild(acts);
     if (pOpen && live && !broken) card.appendChild(this._peopleBox(s));
@@ -2072,37 +2116,37 @@ class XeniaPanel extends HTMLElement {
   _homeFact(s, h) {
     const short = (a) => (a && a.length > 24 ? `${a.slice(0, 8)}…${a.slice(-13)}` : a);
     const who = h.name && h.authority ? `${h.name} (${short(h.authority)})`
-      : (h.name || h.authority || (h.key_id ? `a home (key ${h.key_id}…)` : ""));
-    const since = h.pinned ? `, since ${fmtWhen(parseTime(h.pinned)).replace(/\.$/, "")}` : "";
+      : (h.name || h.authority || (h.key_id ? tr("share_card.a_home_key_key_id", { key_id: h.key_id }) : ""));
+    const since = h.pinned ? tr("share_card.since_when", { when: fmtWhen(parseTime(h.pinned)).replace(/\.$/, "") }) : "";
     let say;
     if (h.co_owner) {
       const name = h.name && h.authority === h.co_owner ? `${h.name} (${h.co_owner})` : h.co_owner;
-      say = `${name}${h.key_id ? `, connected${since}` : ", has not connected yet"}. Full control with no end; each of you sees the other's use.`;
+      say = tr("share_card.name_key_id_full_control_with_no", { name, key_id: h.key_id ? tr("share_card.connected_since", { since }) : tr("share_card.has_not_connected_yet") });
     } else if (h.key_id) {
-      say = `${who}${since}. ${h.required ? "Only this home may use the link." : "Phones with the link still work."}`;
+      say = tr("share_card.who_since_required", { who, since, required: h.required ? tr("share_card.only_this_home_may_use_the") : tr("share_card.phones_with_the_link_still_work") });
     } else {
-      say = h.required ? "Not used by a home yet. Only a home may use it; phones are refused." : "Not used by a home yet";
+      say = h.required ? tr("share_card.not_used_by_a_home_yet") : tr("share_card.not_used_by_a_home_yet_2");
     }
     const out = el("span", { "data-home": s.id }, say);
     if (h.co_owner) return out;
     const fk = (a) => `${s.id}:${a}`;
     const acts = el("span", { class: "chips", style: "margin-top:6px" });
     if (h.key_id && !h.required) {
-      acts.appendChild(el("button", { class: "disc", text: "Only this home may use the link", "data-fk": fk("hreq"),
-        onclick: () => this._homeSet(s, { required: true }, "Only this home may use it now") }));
+      acts.appendChild(el("button", { class: "disc", text: tr("share_card.only_this_home_may_use_the_2"), "data-fk": fk("hreq"),
+        onclick: () => this._homeSet(s, { required: true }, tr("share_card.only_this_home_may_use_it")) }));
     }
     if (h.required) {
-      acts.appendChild(el("button", { class: "disc", text: "Let phones use the link again", "data-fk": fk("hopen"),
-        onclick: () => this._homeSet(s, { required: false }, "Phones may use it again") }));
+      acts.appendChild(el("button", { class: "disc", text: tr("share_card.let_phones_use_the_link_again"), "data-fk": fk("hopen"),
+        onclick: () => this._homeSet(s, { required: false }, tr("share_card.phones_may_use_it_again")) }));
     }
     if (h.key_id) {
-      acts.appendChild(el("button", { class: "disc", text: "Let this home go", "data-fk": fk("hgo"),
-        onclick: () => this._confirm(`Let ${who} go?`,
-          "It loses the link at once. The next home to open the link takes its place. Phones are not affected.",
-          "Let it go", async () => {
+      acts.appendChild(el("button", { class: "disc", text: tr("share_card.let_this_home_go"), "data-fk": fk("hgo"),
+        onclick: () => this._confirm(tr("share_card.let_who_go", { who }),
+          tr("share_card.it_loses_the_link_at_once"),
+          tr("share_card.let_it_go"), async () => {
             const r = await this._ws({ type: "xenia/home_set", share_id: s.id, forget: true });
             this._setHome(s.id, r.home);
-            this._toast("The home was let go");
+            this._toast(tr("share_card.the_home_was_let_go"));
             this._renderShared();
           }) }));
     }
@@ -2117,7 +2161,7 @@ class XeniaPanel extends HTMLElement {
       this._toast(okText);
       this._renderShared();
     } catch (e) {
-      this._showError(`Could not change it: ${errText(e)}`);
+      this._showError(tr("share_card.could_not_change_it_error", { error: errText(e) }));
     }
   }
 
@@ -2125,35 +2169,35 @@ class XeniaPanel extends HTMLElement {
     const now = Date.now();
     for (const span of root.querySelectorAll("[data-until]")) {
       const d = new Date(span.dataset.until);
-      span.textContent = d.getTime() > now ? `Ends in ${fmtLeft(d.getTime() - now)} (${fmtWhen(d)})` : `Ended ${fmtWhen(d)}`;
+      span.textContent = d.getTime() > now ? tr("share_card.ends_in_left_when", { left: fmtLeft(d.getTime() - now), when: fmtWhen(d) }) : tr("share_card.ended_when", { when: fmtWhen(d) });
     }
   }
 
   async _copy(link) {
-    if (await copyText(link)) this._toast("Link copied");
-    else this._showError("Could not copy. Select the link and copy it by hand.");
+    if (await copyText(link)) this._toast(tr("share_card.link_copied"));
+    else this._showError(tr("share_card.could_not_copy_select_the_link"));
   }
 
   async _nativeShare(s) {
     try {
       await navigator.share({
         title: s.label,
-        text: "Open this on your phone, or paste it into your Home Assistant's Xenia:",
+        text: tr("share_card.open_this_on_your_phone_or"),
         url: s.link,
       });
     } catch (e) {
-      if (e && e.name !== "AbortError") this._showError(e, "Could not open sharing");
+      if (e && e.name !== "AbortError") this._showError(e, tr("share_card.could_not_open_sharing"));
     }
   }
 
   /* -------- sign-in and people (on a share's card) */
   // push-seam: the notifications box is drawn by push_panel.js, fetched the first time it is opened.
   _pushBox(s) {
-    const box = el("div", { class: "ledger", text: "Loading…" });
+    const box = el("div", { class: "ledger", text: tr("people.loading") });
     const url = new URL("push_panel.js" + new URL(import.meta.url).search, import.meta.url).href;
     this._pushMod = this._pushMod || import(url);
     this._pushMod.then((m) => { if (box.isConnected || box.parentNode) box.replaceWith(m.pushBox(this, s)); })
-      .catch(() => { this._pushMod = null; box.textContent = "Notifications could not load. Reload the page."; });
+      .catch(() => { this._pushMod = null; box.textContent = tr("people.notifications_could_not_load_reload_the"); });
     return box;
   }
 
@@ -2162,33 +2206,33 @@ class XeniaPanel extends HTMLElement {
     const fk = (a) => `${s.id}:${a}`;
     const authCb = el("input", { type: "checkbox", checked: !!s.auth, "data-fk": fk("auth"),
       onchange: (ev) => this._setAuth(s, ev.target) });
-    box.append(el("label", { class: "check" }, authCb, el("span", { text: "Ask for a code (sign-in)" })));
+    box.append(el("label", { class: "check" }, authCb, el("span", { text: tr("people.ask_for_a_code_sign_in") })));
     box.append(el("p", { class: "muted small", text: s.auth
-      ? PEOPLE_SAY
-      : `Off: the link alone is enough. Turn it on and each person also types their own code, once, on their phone or in their Home Assistant. ${PEOPLE_SAY}` }));
+      ? PEOPLE_SAY()
+      : tr("people.off_the_link_alone_is_enough", { people_say: PEOPLE_SAY() }) }));
 
     const people = activePeople(s);
     const ul = el("ul", { class: "plist" });
     if (!people.length) {
-      ul.appendChild(el("li", { class: "muted", text: s.auth ? "Nobody added yet. Nobody can get in until you add a person." : "Nobody added yet." }));
+      ul.appendChild(el("li", { class: "muted", text: s.auth ? tr("people.nobody_added_yet_nobody_can_get") : tr("people.nobody_added_yet") }));
     }
     for (const p of people) {
       const key = `${s.id}:${p.id}`;
-      const bits = [p.sessions ? `Signed in on ${plural(p.sessions, "device", "devices")}` : "Not signed in"];
-      if (p.last_seen) bits.push(`last seen ${fmtWhen(parseTime(p.last_seen))}`);
+      const bits = [p.sessions ? tr("people.signed_in_on_count", { n: tr("people.n_devices", { n: p.sessions }) }) : tr("people.not_signed_in")];
+      if (p.last_seen) bits.push(tr("people.last_seen_when", { when: fmtWhen(parseTime(p.last_seen)) }));
       const who = el("div", { class: "who" }, el("b", { text: p.name }),
-        el("span", { class: "muted small" }, "Code ", el("span", { class: "code", text: p.code || "" })),
+        el("span", { class: "muted small" }, tr("people.code"), el("span", { class: "code", text: p.code || "" })),
         el("div", { class: "muted small", text: bits.join(", ") }));
       let side;
       if (this._pendingRm === key) {
-        const yes = el("button", { class: "btn danger solid", text: "Remove", "data-fk": fk(`prmyes:${p.id}`) });
-        const no = el("button", { class: "btn", text: "Keep", "data-fk": fk(`prm:${p.id}`),
+        const yes = el("button", { class: "btn danger solid", text: tr("people.remove"), "data-fk": fk(`prmyes:${p.id}`) });
+        const no = el("button", { class: "btn", text: tr("people.keep"), "data-fk": fk(`prm:${p.id}`),
           onclick: () => { this._pendingRm = null; this._renderShared(); } });
         yes.addEventListener("click", () => this._removePerson(s, p, yes, no));
         side = el("div", { class: "confirm" },
-          el("span", { class: "small", text: `Remove ${p.name}? They are signed out at once.` }), no, yes);
+          el("span", { class: "small", text: tr("people.remove_name_they_are_signed_out", { name: p.name }) }), no, yes);
       } else {
-        side = el("button", { class: "btn danger", text: "Remove", "data-fk": fk(`prm:${p.id}`),
+        side = el("button", { class: "btn danger", text: tr("people.remove"), "data-fk": fk(`prm:${p.id}`),
           onclick: () => { this._pendingRm = key; this._renderShared(); } });
       }
       ul.appendChild(el("li", null, who, side));
@@ -2196,14 +2240,14 @@ class XeniaPanel extends HTMLElement {
     box.appendChild(ul);
 
     const draft = this._pDraft.get(s.id) || { name: "", code: "" };
-    const nameIn = el("input", { type: "text", maxlength: "60", value: draft.name, placeholder: "Name, for example Sam",
-      "aria-label": "Name of the person", "data-fk": fk("pname"),
+    const nameIn = el("input", { type: "text", maxlength: "60", value: draft.name, placeholder: tr("people.name_for_example_sam"),
+      "aria-label": tr("people.name_of_the_person"), "data-fk": fk("pname"),
       oninput: (ev) => { draft.name = ev.target.value; this._pDraft.set(s.id, draft); } });
     const codeIn = el("input", { type: "text", maxlength: "32", value: draft.code, autocomplete: "off", spellcheck: false,
-      placeholder: "Code (optional, made for you)", "aria-label": "Their code (optional)", "data-fk": fk("pcode"),
+      placeholder: tr("people.code_optional_made_for_you"), "aria-label": tr("people.their_code_optional"), "data-fk": fk("pcode"),
       oninput: (ev) => { draft.code = ev.target.value; this._pDraft.set(s.id, draft); } });
     const errEl = el("div", { class: "failure", role: "alert", hidden: true });
-    const add = el("button", { class: "btn", text: "Add person", "data-fk": fk("padd") });
+    const add = el("button", { class: "btn", text: tr("people.add_person"), "data-fk": fk("padd") });
     add.addEventListener("click", () => this._addPerson(s, nameIn, codeIn, errEl, add));
     for (const inp of [nameIn, codeIn]) inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") add.click(); });
     box.append(el("div", { class: "addrow" }, nameIn, codeIn, add), errEl);
@@ -2215,12 +2259,12 @@ class XeniaPanel extends HTMLElement {
     cb.disabled = true;
     try {
       const row = await this._ws({ type: "xenia/update", share_id: s.id, auth: on });
-      this._toast(on ? "Sign-in turned on" : "Sign-in turned off");
+      this._toast(on ? tr("people.sign_in_turned_on") : tr("people.sign_in_turned_off"));
       this._putShare(row);
     } catch (e) {
       cb.checked = !on;
       cb.disabled = false;
-      this._showError(`Could not change sign-in: ${errText(e)}`);
+      this._showError(tr("people.could_not_change_sign_in_error", { error: errText(e) }));
     }
     this._refresh();
   }
@@ -2230,40 +2274,40 @@ class XeniaPanel extends HTMLElement {
     const code = codeIn.value.trim();
     const bad = (t, f) => { errEl.textContent = t; errEl.hidden = false; f.focus(); };
     errEl.hidden = true;
-    if (!name) return bad("Type the person's name first.", nameIn);
-    if (code && (code.length < 6 || code.length > 32)) return bad("A code needs 6 to 32 characters. Leave it empty to get one made for you.", codeIn);
-    if (code && activePeople(s).some((p) => p.code === code)) return bad("Someone on this share already has that code.", codeIn);
+    if (!name) return bad(tr("people.type_the_person_s_name_first"), nameIn);
+    if (code && (code.length < 6 || code.length > 32)) return bad(tr("people.a_code_needs_6_to_32"), codeIn);
+    if (code && activePeople(s).some((p) => p.code === code)) return bad(tr("people.someone_on_this_share_already_has"), codeIn);
     btn.disabled = true;
-    btn.textContent = "Adding…";
+    btn.textContent = tr("people.adding");
     try {
       const msg = { type: "xenia/person_add", share_id: s.id, name };
       if (code) msg.code = code;
       const row = await this._ws(msg);
       this._pDraft.delete(s.id);
-      this._toast(`${name} added`);
+      this._toast(tr("people.name_added", { name }));
       this._putShare(row);
       const again = this._areas.shared.querySelector(`[data-fk="${CSS.escape(`${s.id}:pname`)}"]`);
       if (again) again.focus();
       this._refresh();
     } catch (e) {
       btn.disabled = false;
-      btn.textContent = "Add person";
-      bad(`Could not add ${name}: ${errText(e)}`, nameIn);
+      btn.textContent = tr("people.add_person");
+      bad(tr("people.could_not_add_name_error", { name, error: errText(e) }), nameIn);
     }
   }
 
   async _removePerson(s, p, yes, no) {
     yes.disabled = true; no.disabled = true;
-    yes.textContent = "Removing…";
+    yes.textContent = tr("people.removing");
     try {
       const row = await this._ws({ type: "xenia/person_remove", share_id: s.id, person_id: p.id });
       this._pendingRm = null;
-      this._toast(`${p.name} removed and signed out`);
+      this._toast(tr("people.name_removed_and_signed_out", { name: p.name }));
       this._putShare(row);
     } catch (e) {
       this._pendingRm = null;
       this._renderShared();
-      this._showError(`Could not remove ${p.name}: ${errText(e)}`);
+      this._showError(tr("people.could_not_remove_name_error", { name: p.name, error: errText(e) }));
     }
     this._refresh();
   }
@@ -2290,11 +2334,11 @@ class XeniaPanel extends HTMLElement {
   _ledgerBox(s) {
     const box = el("div", { class: "ledger" });
     const rows = this._ledgers.get(s.id);
-    if (!rows || rows === "loading") { box.appendChild(el("div", { class: "muted", text: "Loading activity…" })); return box; }
+    if (!rows || rows === "loading") { box.appendChild(el("div", { class: "muted", text: tr("share_log.loading_activity") })); return box; }
     if (rows.error) { box.appendChild(el("div", { class: "failure", text: rows.error })); return box; }
-    const all = el("button", { class: "btn seeall", text: "See all in Activity", "data-fk": `${s.id}:actall`,
+    const all = el("button", { class: "btn seeall", text: tr("share_log.see_all_in_activity"), "data-fk": `${s.id}:actall`,
       onclick: () => this._openActivity({ share: s.id }) });
-    if (!rows.length) { box.append(el("div", { class: "muted", text: "No activity yet." }), all); return box; }
+    if (!rows.length) { box.append(el("div", { class: "muted", text: tr("share_log.no_activity_yet") }), all); return box; }
     const ul = el("ul");
     for (const r of rows) {
       // An entry from xenia/activity says itself, in the Activity tab's words.
@@ -2308,95 +2352,95 @@ class XeniaPanel extends HTMLElement {
 
   _sayRow(r, s) {
     const nameOf = (eid) => {
-      if (!eid) return "a device";
+      if (!eid) return tr("share_log.a_device");
       const hit = s && s.entities.find((e) => e.entity_id === eid);
       return (hit && hit.name) || friendly(this._hass, eid);
     };
-    const from = r.src ? ` from ${r.src}` : "";
+    const from = r.src ? tr("share_log.from_src", { source: r.src }) : "";
     // who = the signed-in person; by = who pressed it in a connected home.
     const who = r.who ? String(r.who) : "";
     const by = r.by ? String(r.by) : "";
     const me = this._info && this._info.authority;
     const hm = s && s.home;
-    const home = r.home ? (String(r.home) === me ? "this home"
+    const home = r.home ? (String(r.home) === me ? tr("share_log.this_home")
       : (hm && hm.name && hm.authority === String(r.home) ? hm.name : String(r.home))) : "";
     const actor = who && by ? `${who} (${by})` : (who || by || (home ? home.charAt(0).toUpperCase() + home.slice(1) : ""));
     switch (r.what) {
       case "open": {   // push-seam: a tapped notification reopens without counting an open
-        const via = r.via === "notification" ? " from a notification" : "";
-        return [actor ? `${actor} opened it${via}${from}` : `Opened${via}${from}`, false];
+        const via = r.via === "notification" ? tr("share_log.from_a_notification") : "";
+        return [actor ? tr("share_log.actor_opened_it_via_from", { actor, via, from }) : `Opened${via}${from}`, false];
       }
-      case "stream": return [actor ? `${actor} watched live${from}` : `Watching live${from}`, false];
+      case "stream": return [actor ? tr("share_log.actor_watched_live_from", { actor, from }) : tr("share_log.watching_live_from", { from }), false];
       // intercom-seam: live video, talking, the doorbell
-      case "live": return [`${actor || "Someone"} started live video of ${nameOf(r.entity)}${r.talk ? " (can talk)" : ""}${from}`, false];
-      case "live_end": return [`Live video of ${nameOf(r.entity)} ended after ${Math.max(0, Math.round((Number(r.seconds) || 0) / 60))} min${r.talked ? ", talked" : ""}${r.why && r.why !== "closed" ? ` (${String(r.why).replace(/_/g, " ")})` : ""}`, false];
-      case "talk": return [`${actor || "Someone"} talked through ${nameOf(r.entity)}`, false];
-      case "ring": return [`Doorbell rang at ${nameOf(r.entity)}`, false];
+      case "live": return [tr("share_log.actor_started_live_video_of_nameof", { actor: actor || tr("share_log.someone"), name: nameOf(r.entity), talk: r.talk ? tr("share_log.can_talk") : "", from }), false];
+      case "live_end": return [tr("share_log.live_video_of_nameof_ended_after", { name: nameOf(r.entity), max: Math.max(0, Math.round((Number(r.seconds) || 0) / 60)), talked: r.talked ? tr("share_log.talked") : "", why: r.why && r.why !== "closed" ? ` (${String(r.why).replace(/_/g, " ")})` : "" }), false];
+      case "talk": return [tr("share_log.actor_talked_through_nameof", { actor: actor || tr("share_log.someone"), name: nameOf(r.entity) }), false];
+      case "ring": return [tr("share_log.doorbell_rang_at_nameof", { name: nameOf(r.entity) }), false];
       // push-seam: notifications
-      case "push_on": return [`${actor || "A device"} turned notifications on${from}`, false];
+      case "push_on": return [tr("share_log.actor_turned_notifications_on_from", { actor: actor || tr("share_log.a_device_2"), from }), false];
       case "push_off": {
         const n = Number(r.devices) || 1;
-        const dev = who ? `${who}${n > 1 ? ` (${n} devices)` : ""}` : plural(n, "device", "devices");
-        const why = { stopped: "turned notifications off", revoked: "notifications ended with the share",
-          expired: "notifications ended with the share", deleted: "notifications ended with the share",
-          person_removed: "notifications ended: removed from the share", signed_out: "notifications ended: signed out",
-          gone: "notifications ended: the phone no longer takes them", failing: "notifications ended: the phone could not be reached for a week",
-          public: "notifications ended: the link is public", sign_in: "notifications ended: the share now asks for a code" }[r.why] || "notifications ended";
-        return [`${dev.charAt(0).toUpperCase() + dev.slice(1)}: ${why}${from}`, false];
+        const dev = who ? `${who}${n > 1 ? tr("share_log.n_devices", { n }) : ""}` : tr("share_log.n_devices_2", { n: n });
+        const why = { stopped: tr("share_log.turned_notifications_off"), revoked: tr("share_log.notifications_ended_with_the_share"),
+          expired: tr("share_log.notifications_ended_with_the_share"), deleted: tr("share_log.notifications_ended_with_the_share"),
+          person_removed: tr("share_log.notifications_ended_removed_from_the_share"), signed_out: tr("share_log.notifications_ended_signed_out"),
+          gone: tr("share_log.notifications_ended_the_phone_no_longer"), failing: tr("share_log.notifications_ended_the_phone_could_not"),
+          public: tr("share_log.notifications_ended_the_link_is_public"), sign_in: tr("share_log.notifications_ended_the_share_now_asks") }[r.why] || tr("share_log.notifications_ended");
+        return [tr("share_log.charat_why_from", { device: dev.charAt(0).toUpperCase() + dev.slice(1), why, from }), false];
       }
       case "push": {
-        const kind = { ring: "the doorbell", alert: "an alert", ends: "access ends in 1 hour", test: "a test" }[r.kind] || "a notification";
-        const bits = [`Notified ${plural(Number(r.devices) || 0, "device", "devices")} of ${kind}`];
-        if (r.failed) bits.push(`${r.failed} not reached`);
-        if (r.limited) bits.push(`${r.limited} held back by the limit`);
+        const kind = { ring: tr("share_log.the_doorbell"), alert: tr("share_log.an_alert"), ends: tr("share_log.access_ends_in_1_hour"), test: tr("share_log.a_test") }[r.kind] || tr("share_log.a_notification");
+        const bits = [tr("share_log.notified_count_of_kind", { n: tr("share_log.n_devices_2", { n: Number(r.devices) || 0 }), kind })];
+        if (r.failed) bits.push(tr("share_log.failed_not_reached", { failed: r.failed }));
+        if (r.limited) bits.push(tr("share_log.limited_held_back_by_the_limit", { limited: r.limited }));
         return [bits.join(", "), !!(r.limited || (r.failed && !r.devices))];
       }
-      case "push_rules": return [`Alerts changed (${Number(r.alerts) || 0} set)`, false];
+      case "push_rules": return [tr("share_log.alerts_changed_value_set", { n: Number(r.alerts) || 0 }), false];
       // announce-seam: a spoken message (its kind and length, never its words)
       case "announce": {
-        const to = (Array.isArray(r.to) ? r.to : []).map(nameOf).join(", ") || "a speaker";
-        const len = r.kind === "voice" ? (r.seconds != null ? `${Math.round(Number(r.seconds))} s` : "") : (r.chars != null ? plural(Number(r.chars), "character", "characters") : "");
-        return [`${actor || "Someone"} spoke on ${to} (${r.kind === "voice" ? "voice message" : "typed message"}${len ? `, ${len}` : ""})`, false];
+        const to = (Array.isArray(r.to) ? r.to : []).map(nameOf).join(", ") || tr("share_log.a_speaker");
+        const len = r.kind === "voice" ? (r.seconds != null ? `${Math.round(Number(r.seconds))} s` : "") : (r.chars != null ? tr("share_log.n_characters", { n: Number(r.chars) }) : "");
+        return [tr("share_log.actor_spoke_on_to_kind_len", { actor: actor || tr("share_log.someone"), to, kind: r.kind === "voice" ? tr("share_log.voice_message") : tr("share_log.typed_message"), length: len ? `, ${len}` : "" }), false];
       }
       case "count": {
         const n = Number(r.times) || 0;
-        const what = r.of === "open" ? plural(n, "open", "opens") : r.of === "stream" ? plural(n, "live view", "live views")
-          : `${plural(n, "refusal", "refusals")}${r.code ? ` (${REFUSED_SAY[r.code] || r.code})` : ""}`;
-        return [`${what} since ${fmtWhen(parseTime(r.since))}`, r.of === "refused"];
+        const what = r.of === "open" ? tr("share_log.n_opens", { n: n }) : r.of === "stream" ? tr("share_log.n_live_views", { n: n })
+          : `${tr("share_log.n_refusals", { n: n })}${r.code ? ` (${REFUSED_SAY()[r.code] || r.code})` : ""}`;
+        return [tr("share_log.what_since_when", { what, when: fmtWhen(parseTime(r.since)) }), r.of === "refused"];
       }
       case "act": {
-        const verb = ACT_VERBS[r.action] || (r.action ? `Asked for “${String(r.action).replace(/_/g, " ")}” on` : "Asked to use");
+        const verb = ACT_VERBS()[r.action] || (r.action ? tr("share_log.asked_for_action_on", { action: String(r.action).replace(/_/g, " ") }) : tr("share_log.asked_to_use"));
         return [`${actor ? `${actor} ${lowerFirst(verb)}` : verb} ${nameOf(r.entity)}`, false];
       }
       case "refused": {
-        let t = `Refused${actor ? ` for ${actor}` : ""}: ${REFUSED_SAY[r.code] || String(r.code || "not allowed").replace(/_/g, " ")}`;
+        let t = tr("share_log.refused_actor_refused_say", { actor: actor ? tr("share_log.for_actor", { actor }) : "", reason: REFUSED_SAY()[r.code] || String(r.code || tr("share_log.not_allowed")).replace(/_/g, " ") });
         if (r.entity) t += ` (${nameOf(r.entity)})`;
         return [t + from, true];
       }
-      case "failed": return [`${nameOf(r.entity)} did not respond${actor ? ` (${actor})` : ""}`, true];
-      case "created": return ["Created", false];
-      case "edited": case "updated": return ["Changed", false];
-      case "revoked": return ["Turned off", false];
-      case "deleted": return ["Removed", false];
-      case "renamed": return [`A device was renamed: ${r.old || "?"} → ${r.new || "?"}. The share follows it.`, false];
+      case "failed": return [tr("share_log.nameof_did_not_respond_actor", { name: nameOf(r.entity), actor: actor ? ` (${actor})` : "" }), true];
+      case "created": return [tr("share_log.created"), false];
+      case "edited": case "updated": return [tr("share_log.changed"), false];
+      case "revoked": return [tr("share_log.turned_off"), false];
+      case "deleted": return [tr("share_log.removed"), false];
+      case "renamed": return [tr("share_log.a_device_was_renamed_old_new", { old: r.old || "?", new: r.new || "?" }), false];
       // the home on the link, and two owners
       case "owner_act": {
-        const by2 = r.by ? String(r.by) : (r.how === "automation" ? "An automation" : "The owner's home");
+        const by2 = r.by ? String(r.by) : (r.how === "automation" ? tr("share_log.an_automation") : tr("share_log.the_owner_s_home"));
         return [`${by2}: ${nameOf(r.entity)} → ${String(r.state || "?").replace(/_/g, " ")}`, false];
       }
-      case "home_pinned": return [`${home ? home.charAt(0).toUpperCase() + home.slice(1) : "A home"} started using the link`, false];
-      case "co_owner_joined": return [home === "this home" ? "This home connected as co-owner" : `Co-owner home ${home} connected`.replace("  ", " "), false];
-      case "home_left": case "co_owner_left": return [`${home ? home.charAt(0).toUpperCase() + home.slice(1) : "The home"} disconnected`, false];
-      case "co_owner_set": return [`Made ${home || "a home"} a co-owner`, false];
-      case "co_owner_withdrawn": return [`Withdrew co-ownership from ${home || "the home"}`, false];
-      case "home_forgotten": return [`Let ${home || "the home"} go`, false];
-      case "home_required": return ["Only the home on the link may use it", false];
-      case "home_not_required": return ["Phones may use the link again", false];
-      case "codes_paused": return [`Too many wrong codes: signing in is paused until ${r.until ? fmtWhen(parseTime(r.until)).replace(/\.$/, "") : "later"}`, true];
-      case "signed_out": return [`${r.who || "Someone"} was signed out${r.why ? ` (${r.why})` : ""}`, true];
-      case "over_budget": return [`This month's activity is full: ${r.n_left_out || "some"} opens and refusals were counted, not listed`, true];
+      case "home_pinned": return [tr("share_log.home_started_using_the_link", { home: home ? home.charAt(0).toUpperCase() + home.slice(1) : tr("share_log.a_home") }), false];
+      case "co_owner_joined": return [home === tr("share_log.this_home") ? tr("share_log.this_home_connected_as_co_owner") : tr("share_log.co_owner_home_home_connected", { home }).replace("  ", " "), false];
+      case "home_left": case "co_owner_left": return [tr("share_log.home_disconnected", { home: home ? home.charAt(0).toUpperCase() + home.slice(1) : tr("share_log.the_home") }), false];
+      case "co_owner_set": return [tr("share_log.made_home_a_co_owner", { home: home || tr("share_log.a_home_2") }), false];
+      case "co_owner_withdrawn": return [tr("share_log.withdrew_co_ownership_from_home", { home: home || tr("share_log.the_home_2") }), false];
+      case "home_forgotten": return [tr("share_log.let_home_go", { home: home || tr("share_log.the_home_2") }), false];
+      case "home_required": return [tr("share_log.only_the_home_on_the_link"), false];
+      case "home_not_required": return [tr("share_log.phones_may_use_the_link_again"), false];
+      case "codes_paused": return [tr("share_log.too_many_wrong_codes_signing_in", { until: r.until ? fmtWhen(parseTime(r.until)).replace(/\.$/, "") : tr("share_log.later") }), true];
+      case "signed_out": return [tr("share_log.who_was_signed_out_why", { who: r.who || tr("share_log.someone"), why: r.why ? ` (${r.why})` : "" }), true];
+      case "over_budget": return [tr("share_log.this_month_s_activity_is_full", { n_left_out: r.n_left_out || tr("share_log.some") }), true];
       default: {
-        const t = String(r.what || "Something happened").replace(/_/g, " ");
+        const t = String(r.what || tr("share_log.something_happened")).replace(/_/g, " ");
         return [actor ? `${actor}: ${t}` : t.charAt(0).toUpperCase() + t.slice(1), false];
       }
     }
@@ -2420,15 +2464,15 @@ class XeniaPanel extends HTMLElement {
     const a = this._act;
     const fk = (k) => `act:${k}`;
     // Head: title, the chain check, export
-    this._actBadge = el("button", { class: "pill muted", "data-fk": fk("verify"), text: "Checking…",
-      title: "Check the history chain again", onclick: () => this._actVerify(true) });
-    this._actExportBtn = el("button", { class: "btn", text: "Export CSV", "data-fk": fk("csv"), onclick: () => this._actExport() });
-    const head = el("div", { class: "ahead" }, el("h2", { class: "sect", text: "Activity" }), this._actBadge, this._actExportBtn);
+    this._actBadge = el("button", { class: "pill muted", "data-fk": fk("verify"), text: tr("activity.checking"),
+      title: tr("activity.check_the_history_chain_again"), onclick: () => this._actVerify(true) });
+    this._actExportBtn = el("button", { class: "btn", text: tr("activity.export_csv"), "data-fk": fk("csv"), onclick: () => this._actExport() });
+    const head = el("div", { class: "ahead" }, el("h2", { class: "sect", text: tr("activity.activity") }), this._actBadge, this._actExportBtn);
     this._actVerifyNote = el("div", { class: "warnbox", role: "alert", hidden: true });
     // Needs attention
-    this._actAtt = el("div", { class: "card att", hidden: true, "aria-label": "Needs attention" });
+    this._actAtt = el("div", { class: "card att", hidden: true, "aria-label": tr("activity.needs_attention") });
     // Filters
-    this._actChips = el("div", { class: "chips", role: "group", "aria-label": "Kinds of activity" });
+    this._actChips = el("div", { class: "chips", role: "group", "aria-label": tr("activity.kinds_of_activity") });
     this._actShare = el("select", { "data-fk": fk("share"), onchange: (ev) => {
       a.f.share = ev.target.value;
       if (a.f.person && !this._actPeople().some((p) => p.id === a.f.person)) a.f.person = "";
@@ -2438,35 +2482,35 @@ class XeniaPanel extends HTMLElement {
     this._actPerson = el("select", { "data-fk": fk("person"), onchange: (ev) => { a.f.person = ev.target.value; this._actLoad(true); } });
     this._actFrom = el("input", { type: "date", "data-fk": fk("from"), onchange: (ev) => { a.f.from = ev.target.value; this._actLoad(true); } });
     this._actTo = el("input", { type: "date", "data-fk": fk("to"), onchange: (ev) => { a.f.to = ev.target.value; this._actLoad(true); } });
-    this._actQ = el("input", { type: "search", placeholder: "Search, for example Sam or front door", "data-fk": fk("q"),
-      "aria-label": "Search activity", maxlength: "200",
+    this._actQ = el("input", { type: "search", placeholder: tr("activity.search_for_example_sam_or_front"), "data-fk": fk("q"),
+      "aria-label": tr("activity.search_activity"), maxlength: "200",
       oninput: (ev) => {
         a.f.q = ev.target.value;
         clearTimeout(this._actQT);
         this._actQT = setTimeout(() => this._actLoad(true), 350);
       },
       onkeydown: (ev) => { if (ev.key === "Enter") { clearTimeout(this._actQT); this._actLoad(true); } } });
-    this._actClear = el("button", { class: "btn", text: "Clear filters", "data-fk": fk("clear"), hidden: true,
+    this._actClear = el("button", { class: "btn", text: tr("activity.clear_filters"), "data-fk": fk("clear"), hidden: true,
       onclick: () => this._openActivity({}) });
     const lab = (text, ctl) => el("label", null, text, ctl);
     const filt = el("div", { class: "card afilt" }, this._actChips,
-      el("div", { class: "grid" }, lab("Share", this._actShare), lab("Person", this._actPerson),
-        lab("From", this._actFrom), lab("To", this._actTo)),
+      el("div", { class: "grid" }, lab(tr("activity.share"), this._actShare), lab(tr("activity.person"), this._actPerson),
+        lab(tr("activity.from"), this._actFrom), lab(tr("activity.to"), this._actTo)),
       el("div", { class: "srch" }, this._actQ, this._actClear));
     // The timeline
     this._actList = el("div", { "aria-live": "polite" });
     this._actStatus = el("span", { class: "muted small", role: "status" });
-    this._actMore = el("button", { class: "btn", text: "Load older", "data-fk": fk("more"), hidden: true,
+    this._actMore = el("button", { class: "btn", text: tr("activity.load_older"), "data-fk": fk("more"), hidden: true,
       onclick: () => this._actLoad(false) });
     const more = el("div", { class: "amore" }, this._actMore, this._actStatus);
     // Keeping activity
     this._actKeep = el("select", { id: "act-keep", "data-fk": fk("keep"), onchange: (ev) => this._actSetKeep(ev.target) },
-      ...RETENTION.map(([v, t]) => el("option", { value: String(v), text: t })));
+      ...RETENTION().map(([v, t]) => el("option", { value: String(v), text: t })));
     this._actDisk = el("p", { class: "muted small" });
     const ret = el("div", { class: "card aret" },
-      el("h3", { text: "Keeping activity" }),
-      el("label", { class: "field", for: "act-keep", text: "Keep activity for" }), this._actKeep, this._actDisk,
-      el("p", { class: "muted small", text: "Older months are removed as whole files, once a day. A signed line says what was removed, so the rest can still be verified." }));
+      el("h3", { text: tr("activity.keeping_activity") }),
+      el("label", { class: "field", for: "act-keep", text: tr("activity.keep_activity_for") }), this._actKeep, this._actDisk,
+      el("p", { class: "muted small", text: tr("activity.older_months_are_removed_as_whole") }));
     area.append(head, this._actVerifyNote, this._actAtt, filt, this._actList, more, ret);
     this._actFillChips();
     this._actSyncInputs();
@@ -2483,10 +2527,10 @@ class XeniaPanel extends HTMLElement {
 
   _actFillChips() {
     const a = this._act;
-    const groups = a.groups || [["signin", "Sign-ins"], ["actions", "Actions"], ["refused", "Refused and lockouts"],
-      ["live", "Live and talk"], ["announce", "Announcements"], ["notify", "Notifications"], ["alerts", "Alerts"],
-      ["owner", "Owner changes"], ["links", "Links between homes"], ["other", "Other"]];
-    const all = el("button", { class: "chip", text: "All", "aria-pressed": String(!a.f.groups.size), "data-fk": "act:g:all",
+    const groups = a.groups || [["signin", tr("activity.sign_ins")], ["actions", tr("activity.actions")], ["refused", tr("activity.refused_and_lockouts")],
+      ["live", tr("activity.live_and_talk")], ["announce", tr("activity.announcements")], ["notify", tr("activity.notifications")], ["alerts", tr("activity.alerts")],
+      ["owner", tr("activity.owner_changes")], ["links", tr("activity.links_between_homes")], ["other", tr("activity.other")]];
+    const all = el("button", { class: "chip", text: tr("activity.all"), "aria-pressed": String(!a.f.groups.size), "data-fk": "act:g:all",
       onclick: () => { a.f.groups.clear(); this._actFillChips(); this._actLoad(true); } });
     this._actChips.replaceChildren(all, ...groups.map(([g, label]) => el("button", {
       class: "chip", text: label, "aria-pressed": String(a.f.groups.has(g)), "data-fk": `act:g:${g}`,
@@ -2501,14 +2545,14 @@ class XeniaPanel extends HTMLElement {
   _actFillSelects() {
     const a = this._act;
     const shares = ((this._info && this._info.shares) || []).slice().sort((x, y) => x.label.localeCompare(y.label));
-    if (a.f.share && !shares.some((s) => s.id === a.f.share)) shares.push({ id: a.f.share, label: "A removed share" });
-    this._actShare.replaceChildren(el("option", { value: "", text: "All shares" }),
+    if (a.f.share && !shares.some((s) => s.id === a.f.share)) shares.push({ id: a.f.share, label: tr("activity.a_removed_share") });
+    this._actShare.replaceChildren(el("option", { value: "", text: tr("activity.all_shares") }),
       ...shares.map((s) => el("option", { value: s.id, text: s.label })));
     this._actShare.value = a.f.share;
     const people = this._actPeople();
-    this._actPerson.replaceChildren(el("option", { value: "", text: "Everyone" }),
+    this._actPerson.replaceChildren(el("option", { value: "", text: tr("activity.everyone") }),
       ...people.map((p) => el("option", { value: p.id,
-        text: `${p.name}${a.f.share ? "" : ` (${p.share})`}${p.removed ? ", removed" : ""}` })));
+        text: `${p.name}${a.f.share ? "" : ` (${p.share})`}${p.removed ? tr("activity.removed") : ""}` })));
     this._actPerson.value = a.f.person;
   }
 
@@ -2589,7 +2633,7 @@ class XeniaPanel extends HTMLElement {
   _actRender() {
     const a = this._act;
     const kids = [];
-    if (a.error) kids.push(el("div", { class: "failure", role: "alert", text: `Could not read activity: ${a.error}` }));
+    if (a.error) kids.push(el("div", { class: "failure", role: "alert", text: tr("activity.could_not_read_activity_error", { error: a.error }) }));
     let day = null, ul = null;
     const today = new Date();
     const yest = new Date(); yest.setDate(today.getDate() - 1);
@@ -2598,8 +2642,8 @@ class XeniaPanel extends HTMLElement {
       const key = t ? t.toDateString() : "?";
       if (key !== day) {
         day = key;
-        const name = !t ? "Unknown time" : sameDay(t, today) ? "Today" : sameDay(t, yest) ? "Yesterday"
-          : t.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long",
+        const name = !t ? tr("activity.unknown_time") : sameDay(t, today) ? tr("activity.today") : sameDay(t, yest) ? tr("activity.yesterday")
+          : t.toLocaleDateString(I18N.locale, { weekday: "long", day: "numeric", month: "long",
             ...(t.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) });
         ul = el("ul", { class: "alist", "aria-label": name });
         kids.push(el("h3", { class: "aday", text: name }), ul);
@@ -2608,25 +2652,25 @@ class XeniaPanel extends HTMLElement {
     }
     if (!a.entries.length && !a.busy && !a.error) {
       kids.push(el("div", { class: "card empty" }, el("p", { text: this._actFiltered()
-        ? (a.more ? "Nothing found yet. Load older to look further back." : "No activity matches this filter.")
-        : "No activity yet. Opens, sign-ins, actions and changes show up here." })));
+        ? (a.more ? tr("activity.nothing_found_yet_load_older_to") : tr("activity.no_activity_matches_this_filter"))
+        : tr("activity.no_activity_yet_opens_sign_ins") })));
     }
     this._actList.replaceChildren(...kids);
     this._actMore.hidden = !a.more || a.busy;
     const back = a.reached && parseTime(a.reached);
-    this._actStatus.textContent = a.busy ? "Loading…"
-      : a.more && back ? `Looked back to ${back.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}.` : "";
+    this._actStatus.textContent = a.busy ? tr("activity.loading")
+      : a.more && back ? tr("activity.looked_back_to_tolocaledatestring", { date: back.toLocaleDateString(I18N.locale, { day: "numeric", month: "short", year: "numeric" }) }) : "";
   }
 
   _actRow(e) {
     const t = parseTime(e.time);
     const meta = [];
     if (e.share && e.share.label && !String(e.say || "").includes(e.share.label)) meta.push(e.share.label);
-    else if (e.share && !e.share.label) meta.push("a removed share");
-    if (ACT_SOURCES[e.source]) meta.push(ACT_SOURCES[e.source]);
-    const outcome = ACT_OUTCOMES[e.outcome] ? e.outcome : "info";
+    else if (e.share && !e.share.label) meta.push(tr("activity.a_removed_share_2"));
+    if (ACT_SOURCES()[e.source]) meta.push(ACT_SOURCES()[e.source]);
+    const outcome = ACT_OUTCOMES()[e.outcome] ? e.outcome : "info";
     return el("button", { class: `arow ${outcome}`, "data-fk": `act:row:${e.pos}`, onclick: () => this._actDetails(e),
-      "aria-label": `${t ? fmtClock(t) : ""} ${e.say}. Details` },
+      "aria-label": tr("activity.t_say_details", { time: t ? fmtClock(t) : "", say: e.say }) },
       el("span", { class: "at", text: t ? fmtClock(t) : "" }),
       el("span", { class: "dot", "aria-hidden": "true" }),
       el("span", { class: "txt" }, el("span", { class: "say", text: e.say || String(e.kind || "") }),
@@ -2639,33 +2683,33 @@ class XeniaPanel extends HTMLElement {
     const groups = new Map(this._act.groups || []);
     const facts = el("dl", { class: "facts" });
     const add = (k, v) => { if (v !== null && v !== undefined && v !== "") facts.append(el("dt", { text: k }), el("dd", { text: String(v) })); };
-    add("When", t ? t.toLocaleString(undefined, { dateStyle: "full", timeStyle: "medium" }) : e.time);
-    add("What", groups.get(e.group) || e.group);
-    add("Share", e.share ? (e.share.label || "A removed share") : null);
-    add("Person", e.person && e.person.name);
-    add("Pressed by", e.by);
-    add("Device", e.device && `${e.device.name} (${e.device.entity_id})`);
-    add("Home", e.home && (e.home.name || e.home.authority));
-    add("Source", ACT_SOURCES[e.source] ? ACT_SOURCES[e.source].replace(/^./, (c) => c.toUpperCase()) : e.source);
-    add("Outcome", ACT_OUTCOMES[e.outcome] || e.outcome);
-    add("Reason", e.reason);
+    add(tr("activity.when"), t ? t.toLocaleString(I18N.locale, { dateStyle: "full", timeStyle: "medium" }) : e.time);
+    add(tr("activity.what"), groups.get(e.group) || e.group);
+    add(tr("activity.share"), e.share ? (e.share.label || tr("activity.a_removed_share")) : null);
+    add(tr("activity.person"), e.person && e.person.name);
+    add(tr("activity.pressed_by"), e.by);
+    add(tr("activity.device"), e.device && `${e.device.name} (${e.device.entity_id})`);
+    add(tr("activity.home"), e.home && (e.home.name || e.home.authority));
+    add(tr("activity.source"), ACT_SOURCES()[e.source] ? ACT_SOURCES()[e.source].replace(/^./, (c) => c.toUpperCase()) : e.source);
+    add(tr("activity.outcome"), ACT_OUTCOMES()[e.outcome] || e.outcome);
+    add(tr("activity.reason"), e.reason);
     const raw = el("dl", { class: "facts raw" });
     for (const [k, v] of Object.entries(e.raw || {}).sort(([x], [y]) => x.localeCompare(y))) {
       raw.append(el("dt", { text: k }), el("dd", { text: typeof v === "string" ? v : JSON.stringify(v) }));
     }
-    const close = el("button", { class: "btn primary", text: "Close", onclick: () => this._closeDialog() });
+    const close = el("button", { class: "btn primary", text: tr("activity.close"), onclick: () => this._closeDialog() });
     const acts = el("div", { class: "actions" });
     if (e.share && e.share.id && this._act.f.share !== e.share.id) {
-      acts.appendChild(el("button", { class: "btn", text: "Only this share", onclick: () => { this._closeDialog(); this._openActivity({ share: e.share.id }); } }));
+      acts.appendChild(el("button", { class: "btn", text: tr("activity.only_this_share"), onclick: () => { this._closeDialog(); this._openActivity({ share: e.share.id }); } }));
     }
     if (e.person && e.person.id && this._act.f.person !== e.person.id) {
-      acts.appendChild(el("button", { class: "btn", text: `Only ${e.person.name}`, onclick: () => { this._closeDialog(); this._openActivity({ person: e.person.id }); } }));
+      acts.appendChild(el("button", { class: "btn", text: tr("activity.only_name", { name: e.person.name }), onclick: () => { this._closeDialog(); this._openActivity({ person: e.person.id }); } }));
     }
     acts.appendChild(close);
     this._openDialog(el("div", { class: "dialog sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "act-say" },
       el("h3", { id: "act-say", text: e.say }), facts,
-      el("details", null, el("summary", { class: "small", text: "Everything in this line" }), raw,
-        el("p", { class: "muted small", text: `Line ${e.raw && e.raw.n} of the history, at ${e.pos}. It holds no secret.` })),
+      el("details", null, el("summary", { class: "small", text: tr("activity.everything_in_this_line") }), raw,
+        el("p", { class: "muted small", text: tr("activity.line_raw_of_the_history_at", { line: e.raw && e.raw.n, pos: e.pos }) })),
       acts), close);
   }
 
@@ -2675,7 +2719,7 @@ class XeniaPanel extends HTMLElement {
     const b = this._actBadge;
     const seq = (this._actVSeq = (this._actVSeq || 0) + 1);
     b.className = "pill muted";
-    b.textContent = "Checking…";
+    b.textContent = tr("activity.checking");
     this._actVerifyNote.hidden = true;
     try {
       let res = null;
@@ -2683,34 +2727,34 @@ class XeniaPanel extends HTMLElement {
         res = await this._ws({ type: "xenia/activity/verify", full: !!(full && i === 0) });
         if (seq !== this._actVSeq) return;
         if (res.state !== "checking") break;
-        b.textContent = `Checking… ${Math.round((res.done || 0) * 100)}%`;
+        b.textContent = tr("activity.checking_round", { percent: Math.round((res.done || 0) * 100) });
       }
       a.verify = res;
       if (res.state === "intact" || res.state === "empty") {
         b.className = "pill ok";
-        b.textContent = "Verified";
-        b.title = res.state === "empty" ? "No history yet." : `${res.says}. Check again.`;
-        b.setAttribute("aria-label", `Verified: ${res.state === "empty" ? "no history yet" : res.says}. Check again`);
+        b.textContent = tr("activity.verified");
+        b.title = res.state === "empty" ? tr("activity.no_history_yet") : tr("activity.says_check_again", { says: res.says });
+        b.setAttribute("aria-label", tr("activity.verified_state_check_again", { state: res.state === "empty" ? tr("activity.no_history_yet_2") : res.says }));
       } else if (res.state === "broken") {
         const w = res.where || {};
         const at = parseTime(w.at);
         b.className = "pill err";
-        b.textContent = "Not verified";
+        b.textContent = tr("activity.not_verified");
         b.removeAttribute("aria-label");
-        b.title = "Check again";
+        b.title = tr("activity.check_again");
         this._actVerifyNote.replaceChildren(
-          el("b", { text: "The history chain is broken." }),
-          el("p", { text: `At line ${w.line} of ${w.file}${at ? `, ${at.toLocaleString()}` : ""}${w.n ? ` (line ${w.n} of the history)` : ""}: ${w.why}.` }),
-          el("p", { class: "muted small", text: "Something changed, removed or added lines in the history folder outside Xenia. Lines before that point are as they were written." }));
+          el("b", { text: tr("activity.the_history_chain_is_broken") }),
+          el("p", { text: tr("activity.at_line_line_of_file_at", { line: w.line, file: w.file, at: at ? `, ${at.toLocaleString(I18N.locale)}` : "", n: w.n ? tr("activity.line_n_of_the_history", { n: w.n }) : "", why: w.why }) }),
+          el("p", { class: "muted small", text: tr("activity.something_changed_removed_or_added_lines") }));
         this._actVerifyNote.hidden = false;
       } else {
         b.className = "pill warn";
-        b.textContent = "Not checked yet";
+        b.textContent = tr("activity.not_checked_yet");
       }
     } catch (e) {
       if (seq !== this._actVSeq) return;
       b.className = "pill warn";
-      b.textContent = "Could not check";
+      b.textContent = tr("activity.could_not_check");
       b.title = errText(e);
     }
   }
@@ -2737,24 +2781,24 @@ class XeniaPanel extends HTMLElement {
     const items = this._actAttAll ? att.items : att.items.slice(0, FIRST);
     for (const it of items) {
       const t = parseTime(it.time);
-      const show = el("button", { class: "btn", text: "Show", "data-fk": `act:att:show:${it.id}`,
+      const show = el("button", { class: "btn", text: tr("activity.show"), "data-fk": `act:att:show:${it.id}`,
         onclick: () => this._openActivity({ share: (it.share && it.share.id) || "",
           groups: new Set([{ lockouts: "refused", refusals: "refused", home_proofs: "refused", rekeys: "links", alerts: "alerts" }[it.kind] || "other"].concat(it.kind === "rekeys" ? ["owner"] : [])) }) });
-      const dis = el("button", { class: "btn", text: "Dismiss", "data-fk": `act:att:dis:${it.id}`,
-        "aria-label": `Dismiss: ${it.say}`, onclick: () => this._actDismiss(it, dis) });
+      const dis = el("button", { class: "btn", text: tr("activity.dismiss"), "data-fk": `act:att:dis:${it.id}`,
+        "aria-label": tr("activity.dismiss_say", { say: it.say }), onclick: () => this._actDismiss(it, dis) });
       ul.appendChild(el("li", null,
         el("div", { class: "txt" }, el("div", { text: it.say }),
-          el("div", { class: "muted small", text: t ? `${it.count > 1 ? "last " : ""}${fmtWhen(t)}` : "" })),
+          el("div", { class: "muted small", text: t ? (it.count > 1 ? tr("activity.last_when", { when: fmtWhen(t) }) : fmtWhen(t)) : "" })),
         el("div", { class: "btns" }, show, dis)));
     }
     const rest = att.items.length - FIRST + (att.more || 0);
     const toggle = att.items.length > FIRST ? el("button", { class: "btn", "data-fk": "act:att:all",
       "aria-expanded": String(!!this._actAttAll),
-      text: this._actAttAll ? "Show fewer" : `Show ${rest} more`,
+      text: this._actAttAll ? tr("activity.show_fewer") : tr("activity.show_rest_more", { rest }),
       onclick: () => { this._actAttAll = !this._actAttAll; this._actRenderAttention(); } }) : null;
     box.replaceChildren(
-      el("h3", { text: "Needs attention" }),
-      el("div", { class: "muted small", text: `Last ${att.days || 7} days. ${sum.join(", ")}.` }), ul,
+      el("h3", { text: tr("activity.needs_attention") }),
+      el("div", { class: "muted small", text: tr("activity.last_days_days_join", { days: att.days || 7, summary: sum.join(", ") }) }), ul,
       ...(toggle ? [el("div", { class: "actions" }, toggle)] : []));
     box.hidden = false;
   }
@@ -2767,10 +2811,10 @@ class XeniaPanel extends HTMLElement {
       att.items = att.items.filter((x) => x.id !== it.id);
       if (att.counts && att.counts[it.kind] !== undefined) att.counts[it.kind] -= it.count;
       this._actRenderAttention();
-      this._toast("Dismissed");
+      this._toast(tr("activity.dismissed"));
     } catch (e) {
       btn.disabled = false;
-      this._showError(`Could not dismiss: ${errText(e)}`);
+      this._showError(tr("activity.could_not_dismiss_error", { error: errText(e) }));
     }
   }
 
@@ -2781,14 +2825,14 @@ class XeniaPanel extends HTMLElement {
       this._act.settings = res;
       this._actKeep.value = String(res.retention);
       const mb = (res.bytes || 0) / 1048576;
-      const size = mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round((res.bytes || 0) / 1024))} KB`;
-      const from = res.oldest ? new Date(`${res.oldest}-01T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : null;
+      const size = mb >= 1 ? tr("activity.tofixed_mb", { mb: mb.toFixed(1) }) : tr("activity.max_kb", { max: Math.max(1, Math.round((res.bytes || 0) / 1024)) });
+      const from = res.oldest ? new Date(`${res.oldest}-01T12:00:00`).toLocaleDateString(I18N.locale, { month: "long", year: "numeric" }) : null;
       this._actDisk.textContent = res.files
-        ? `On disk: ${size} in ${plural(res.files, "month file", "month files")}${from ? `, from ${from}` : ""}.`
-        : "On disk: nothing yet.";
+        ? tr("activity.on_disk_size_in_count_from", { size, n: tr("activity.n_month_files", { n: res.files }), from: from ? tr("activity.from_from", { from }) : "" })
+        : tr("activity.on_disk_nothing_yet");
       return res;
     } catch (e) {
-      this._actDisk.textContent = `Could not read the setting: ${errText(e)}`;
+      this._actDisk.textContent = tr("activity.could_not_read_the_setting_error", { error: errText(e) });
       return null;
     }
   }
@@ -2804,17 +2848,17 @@ class XeniaPanel extends HTMLElement {
       const res = await this._actLoadSettings({ retention: v });
       sel.disabled = false;
       if (res) {
-        this._toast(res.pruned ? `Kept ${v ? `${v} months` : "forever"}; removed through ${res.pruned}` : "Saved");
+        this._toast(res.pruned ? tr("activity.kept_v_removed_through_pruned", { kept: v ? tr("activity.v_months", { n: v }) : tr("activity.forever"), pruned: res.pruned }) : tr("activity.saved"));
         this._actLoad(true);
         this._actVerify(false);
       }
     };
     if (cut && oldest && oldest < cut) {
-      const name = cut.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+      const name = cut.toLocaleDateString(I18N.locale, { month: "long", year: "numeric" });
       sel.value = String(cur.retention);
-      this._confirm(`Remove activity before ${name}?`,
-        "Whole months older than that are removed now, and from then on once a day. This cannot be undone. A signed line records what was removed.",
-        "Remove", async () => { sel.value = String(v); await apply(); });
+      this._confirm(tr("activity.remove_activity_before_name", { name }),
+        tr("activity.whole_months_older_than_that_are"),
+        tr("activity.remove"), async () => { sel.value = String(v); await apply(); });
       return;
     }
     apply();
@@ -2825,14 +2869,14 @@ class XeniaPanel extends HTMLElement {
     const btn = this._actExportBtn;
     btn.disabled = true;
     const was = btn.textContent;
-    btn.textContent = "Exporting…";
+    btn.textContent = tr("activity.exporting");
     try {
       const p = this._actParams();
       const q = new URLSearchParams();
       for (const [k, v] of Object.entries(p)) q.set(k, Array.isArray(v) ? v.join(",") : String(v));
       const res = await this._hass.fetchWithAuth(`/api/xenia-activity.csv?${q.toString()}`);
       if (!res.ok) {
-        let say = `HTTP ${res.status}`;
+        let say = tr("activity.http_status", { status: res.status });
         try { say = (await res.json()).say || say; } catch (_) { /* not JSON */ }
         throw new Error(say);
       }
@@ -2844,9 +2888,9 @@ class XeniaPanel extends HTMLElement {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
-      this._toast("Exported");
+      this._toast(tr("activity.exported"));
     } catch (e) {
-      this._toast(`Could not export: ${errText(e)}`);
+      this._toast(tr("activity.could_not_export_error", { error: errText(e) }));
     } finally {
       btn.disabled = false;
       btn.textContent = was;
@@ -2856,28 +2900,28 @@ class XeniaPanel extends HTMLElement {
   /* -------- revoke / delete */
   _confirmRevoke(s) {
     this._confirm(
-      `Turn off “${s.label}”?`,
-      "The link stops working right away, on phones and in any Home Assistant connected to it. Later you can share it again with a new link.",
-      "Turn off",
+      tr("manage.turn_off_label", { label: s.label }),
+      tr("manage.the_link_stops_working_right_away"),
+      tr("manage.turn_off"),
       async () => {
         await this._ws({ type: "xenia/revoke", share_id: s.id });
-        this._toast("Share turned off");
+        this._toast(tr("manage.share_turned_off"));
       });
   }
 
   _confirmDelete(s) {
-    this._confirm(`Remove “${s.label}”?`, "It disappears from this list. Its activity stays in the log.", "Remove",
+    this._confirm(tr("manage.remove_label", { label: s.label }), tr("manage.it_disappears_from_this_list_its"), tr("manage.remove"),
       async () => {
         await this._ws({ type: "xenia/delete", share_id: s.id });
         this._open.delete(s.id);
         this._ledgers.delete(s.id);
-        this._toast("Share removed");
+        this._toast(tr("manage.share_removed"));
       });
   }
 
   _confirm(title, body, okText, action) {
     const ok = el("button", { class: "btn danger solid", text: okText });
-    const cancel = el("button", { class: "btn", text: "Cancel", onclick: () => this._closeDialog() });
+    const cancel = el("button", { class: "btn", text: tr("manage.cancel"), onclick: () => this._closeDialog() });
     ok.addEventListener("click", async () => {
       ok.disabled = true; cancel.disabled = true;
       try {
@@ -2885,7 +2929,7 @@ class XeniaPanel extends HTMLElement {
         this._closeDialog();
       } catch (e) {
         this._closeDialog();
-        this._showError(e, `Could not ${lowerFirst(okText)}`);
+        this._showError(e, tr("manage.could_not_oktext", { action: lowerFirst(okText) }));
       }
       this._refresh();
     });
@@ -2897,7 +2941,7 @@ class XeniaPanel extends HTMLElement {
   /** A small form in a dialog: `fields` are nodes; `run` returns true when done. */
   _formDialog(title, say, fields, okText, run, danger) {
     const ok = el("button", { class: danger ? "btn danger solid" : "btn primary", text: okText });
-    const cancel = el("button", { class: "btn", text: "Cancel", onclick: () => this._closeDialog() });
+    const cancel = el("button", { class: "btn", text: tr("manage.cancel"), onclick: () => this._closeDialog() });
     const errEl = el("div", { class: "failure", role: "alert", hidden: true });
     ok.addEventListener("click", async () => {
       ok.disabled = true; cancel.disabled = true; errEl.hidden = true;
@@ -2917,7 +2961,7 @@ class XeniaPanel extends HTMLElement {
 
   _durPicker(list, pick) {
     const st = { k: pick };
-    const box = el("div", { class: "chips", role: "group", "aria-label": "How long" });
+    const box = el("div", { class: "chips", role: "group", "aria-label": tr("manage.how_long") });
     const paint = () => box.replaceChildren(...list.map(([k, name]) => el("button", { class: "chip", text: name,
       "aria-pressed": String(st.k === k), onclick: () => { st.k = k; paint(); } })));
     paint();
@@ -2933,51 +2977,51 @@ class XeniaPanel extends HTMLElement {
 
   _extendDialog(s) {
     const d = this._durPicker(AGAIN_DURS().filter(([k]) => k !== "same"), "24h");
-    this._formDialog(`Extend “${s.label}”`,
-      "The same link works again until the new end. People keep their codes, and a home on the link connects again by itself.",
-      [el("label", { class: "field", text: "Until" }), d.box], "Extend", async () => {
+    this._formDialog(tr("manage.extend_label", { label: s.label }),
+      tr("manage.the_same_link_works_again_until"),
+      [el("label", { class: "field", text: tr("manage.until") }), d.box], tr("manage.extend"), async () => {
         const row = await this._ws({ type: "xenia/extend", share_id: s.id, ...d.msg() });
         this._putShare(row);
-        this._toast("Extended: the same link works again");
+        this._toast(tr("manage.extended_the_same_link_works_again"));
       });
   }
 
   _opensDialog(s) {
-    const inp = el("input", { type: "number", min: "1", step: "1", inputmode: "numeric", value: String(s.max_uses || 1), "aria-label": "More opens" });
-    this._formDialog(`Add opens to “${s.label}”`,
-      `It was opened ${plural(s.uses || 0, "time", "times")}, its limit. The same link works again for this many more opens.`,
-      [el("label", { class: "field", text: "More opens" }), inp], "Add opens", async () => {
+    const inp = el("input", { type: "number", min: "1", step: "1", inputmode: "numeric", value: String(s.max_uses || 1), "aria-label": tr("manage.more_opens") });
+    this._formDialog(tr("manage.add_opens_to_label", { label: s.label }),
+      tr("manage.it_was_opened_count_its_limit", { n: tr("manage.n_times", { n: s.uses || 0 }) }),
+      [el("label", { class: "field", text: tr("manage.more_opens") }), inp], tr("manage.add_opens"), async () => {
         const n = Number(inp.value);
-        if (!Number.isInteger(n) || n < 1) throw new Error("Type how many more opens, 1 or more.");
+        if (!Number.isInteger(n) || n < 1) throw new Error(tr("manage.type_how_many_more_opens_1"));
         const row = await this._ws({ type: "xenia/extend", share_id: s.id, add_opens: n });
         this._putShare(row);
-        this._toast(`Added ${plural(n, "open", "opens")}`);
+        this._toast(tr("manage.added_count", { n: tr("manage.n_opens", { n: n }) }));
       });
   }
 
   _againDialog(s) {
-    const name = el("input", { type: "text", maxlength: "80", value: s.label, "aria-label": "Name" });
+    const name = el("input", { type: "text", maxlength: "80", value: s.label, "aria-label": tr("manage.name") });
     const d = this._durPicker(AGAIN_DURS().filter(([k]) => k !== "same" || s.until), s.until ? "same" : "forever");
     const people = activePeople(s);
-    const who = people.length ? ` ${plural(people.length, "person is", "people are")} copied with their codes; they sign in again on the new link.` : "";
-    this._formDialog(`Share “${s.label}” again`,
-      `A new share with the same devices, access and limits, and a new link.${who} The old link stays off for good. Live views, notifications and recorded messages start fresh.`,
-      [el("label", { class: "field", text: "Name" }), name, el("label", { class: "field", text: "How long" }), d.box], "Share again", async () => {
+    const who = people.length ? tr("manage.count_copied_with_their_codes_they", { n: tr("manage.n_people_are", { n: people.length }) }) : "";
+    this._formDialog(tr("manage.share_label_again", { label: s.label }),
+      tr("manage.a_new_share_with_the_same", { who }),
+      [el("label", { class: "field", text: tr("manage.name") }), name, el("label", { class: "field", text: tr("manage.how_long") }), d.box], tr("manage.share_again"), async () => {
         const msg = { type: "xenia/share_again", share_id: s.id, ...d.msg() };
         if (name.value.trim() && name.value.trim() !== s.label) msg.label = name.value.trim();
         const row = await this._ws(msg);
-        this._afterNewShare(row, "A new link is ready. The old one stays off.");
+        this._afterNewShare(row, tr("manage.a_new_link_is_ready_the"));
       });
   }
 
   _onAgainDialog(s) {
-    this._formDialog(`Turn “${s.label}” on again?`,
-      "The old link works again. Anyone who still has the old link gets back in, including anyone you turned it off for. To give a new link instead, use Turn on with a new link.",
-      [el("p", { class: "small", text: "People keep their codes, and a home on the link connects again by itself." })],
-      "Turn on again", async () => {
+    this._formDialog(tr("manage.turn_label_on_again", { label: s.label }),
+      tr("manage.the_old_link_works_again_anyone"),
+      [el("p", { class: "small", text: tr("manage.people_keep_their_codes_and_a") })],
+      tr("manage.turn_on_again"), async () => {
         const row = await this._ws({ type: "xenia/turn_on_again", share_id: s.id, sure: true });
         this._putShare(row);
-        this._toast(row.status === "active" ? "Turned on again" : "Turned on again. It has ended too: extend it to use it.");
+        this._toast(row.status === "active" ? tr("manage.turned_on_again") : tr("manage.turned_on_again_it_has_ended"));
       }, true);
   }
 
@@ -2985,24 +3029,24 @@ class XeniaPanel extends HTMLElement {
   _onNewLinkDialog(s) {
     const people = activePeople(s);
     const bits = [];
-    if (people.length) bits.push(`${plural(people.length, "person keeps", "people keep")} their code and signs in again on the new link.`);
-    if (s.home && s.home.key_id) bits.push(`${s.home.name || "The home on the link"} needs the new link pasted in again.`);
-    this._formDialog(`Turn “${s.label}” on with a new link?`,
-      "The same share, with its settings, people and history, comes back on with a new link. The old link never works again.",
+    if (people.length) bits.push(tr("manage.count_their_code_and_signs_in", { n: tr("manage.n_people_keep", { n: people.length }) }));
+    if (s.home && s.home.key_id) bits.push(tr("manage.name_needs_the_new_link_pasted", { name: s.home.name || tr("manage.the_home_on_the_link") }));
+    this._formDialog(tr("manage.turn_label_on_with_a_new", { label: s.label }),
+      tr("manage.the_same_share_with_its_settings"),
       bits.length ? [el("p", { class: "small", text: bits.join(" ") })] : [],
-      "Turn on with a new link", async () => {
+      tr("manage.turn_on_with_a_new_link"), async () => {
         const row = await this._ws({ type: "xenia/turn_on_new_link", share_id: s.id });
-        this._newLinkReady(row, row.status === "active" ? "On, with a new link. The old link no longer works." : "On with a new link. It has ended too: extend it to use it.");
+        this._newLinkReady(row, row.status === "active" ? tr("manage.on_with_a_new_link_the") : tr("manage.on_with_a_new_link_it"));
       });
   }
 
   /** New link on a share that is on: everyone on the old link is shut out at once. */
   _confirmNewLink(s) {
-    this._confirm("Anyone using the old link will be shut out. Make a new link?",
-      `“${s.label}” stays on, with the same settings and people. People sign in again with their codes; a home on the link needs the new link pasted in.`,
-      "Make a new link", async () => {
+    this._confirm(tr("manage.anyone_using_the_old_link_will"),
+      tr("manage.label_stays_on_with_the_same", { label: s.label }),
+      tr("manage.make_a_new_link"), async () => {
         const row = await this._ws({ type: "xenia/new_link", share_id: s.id, sure: true });
-        this._newLinkReady(row, "A new link is ready. The old link no longer works.");
+        this._newLinkReady(row, tr("manage.a_new_link_is_ready_the_2"));
       });
   }
 
@@ -3019,34 +3063,34 @@ class XeniaPanel extends HTMLElement {
   async _onOffDialog(s) {
     const st = { back: s.back_on === "same" ? "same" : "new", sw: !!s.switch, notify: (s.switch && s.switch.notify) || "" };
     const coOwned = !!(s.home && s.home.co_owner);
-    const chips = el("div", { class: "chips", role: "group", "aria-label": "When this share is turned back on" });
-    const paint = () => chips.replaceChildren(...[["new", "A new link (recommended)"], ["same", "The same link"]].map(([k, name]) =>
+    const chips = el("div", { class: "chips", role: "group", "aria-label": tr("manage.when_this_share_is_turned_back") });
+    const paint = () => chips.replaceChildren(...[["new", tr("manage.a_new_link_recommended")], ["same", tr("manage.the_same_link")]].map(([k, name]) =>
       el("button", { class: "chip", text: name, "aria-pressed": String(st.back === k), "data-fk": `${s.id}:back:${k}`, onclick: () => { st.back = k; paint(); } })));
     paint();
     let services = [];
     try { services = (await this._ws({ type: "xenia/notify_services" })).services || []; } catch (e) { services = []; }
-    const sel = el("select", { "aria-label": "Send the new link with" },
-      el("option", { value: "", text: "Nobody: show it only in this panel" }),
+    const sel = el("select", { "aria-label": tr("manage.send_the_new_link_with") },
+      el("option", { value: "", text: tr("manage.nobody_show_it_only_in_this") }),
       ...services.map((n) => el("option", { value: n, text: n })));
     sel.value = services.includes(st.notify) ? st.notify : "";
     const box = el("input", { type: "checkbox", "data-fk": `${s.id}:swbox` });
     box.checked = st.sw;
-    const swName = /\bshare$/i.test(s.label) ? s.label : `${s.label} share`;
-    const swFields = coOwned ? [el("p", { class: "muted small", text: "A co-owner share has no switch: it has no end and is not turned on and off." })] : [
-      el("label", { class: "check" }, box, el("span", { text: `Show a switch for this share (“${swName}”)` })),
-      el("p", { class: "muted small", text: "For a dashboard or an automation. Turning it on always makes a new link; turning it off turns the share off. Anyone who can see the switch in Home Assistant can flip it, so turn it on only if that is all right. The new link is never in the switch itself." }),
-      el("label", { class: "field", text: "Send the new link with" }), sel];
-    this._formDialog(`Turning “${s.label}” on and off`, null,
-      [el("label", { class: "field", text: "When this share is turned back on" }), chips,
-        el("p", { class: "muted small", text: "A new link means anyone who kept the old link stays out. The same link lets everyone who has it back in." }),
+    const swName = /\bshare$/i.test(s.label) ? s.label : tr("manage.label_share", { label: s.label });
+    const swFields = coOwned ? [el("p", { class: "muted small", text: tr("manage.a_co_owner_share_has_no") })] : [
+      el("label", { class: "check" }, box, el("span", { text: tr("manage.show_a_switch_for_this_share", { name: swName }) })),
+      el("p", { class: "muted small", text: tr("manage.for_a_dashboard_or_an_automation") }),
+      el("label", { class: "field", text: tr("manage.send_the_new_link_with") }), sel];
+    this._formDialog(tr("manage.turning_label_on_and_off", { label: s.label }), null,
+      [el("label", { class: "field", text: tr("manage.when_this_share_is_turned_back") }), chips,
+        el("p", { class: "muted small", text: tr("manage.a_new_link_means_anyone_who") }),
         ...swFields],
-      "Save", async () => {
+      tr("manage.save"), async () => {
         const msg = { type: "xenia/share_options", share_id: s.id, back_on: st.back };
         if (!coOwned) { msg.switch = box.checked; msg.switch_notify = box.checked ? (sel.value || null) : null; }
         const row = await this._ws(msg);
         this._putShare(row);
         this._renderShared();
-        this._toast(row.switch ? `Saved. The switch is ${row.switch.entity_id || "in Home Assistant"}` : "Saved");
+        this._toast(row.switch ? tr("manage.saved_the_switch_is_entity_id", { entity_id: row.switch.entity_id || tr("manage.in_home_assistant") }) : tr("manage.saved"));
       });
   }
 
@@ -3058,29 +3102,29 @@ class XeniaPanel extends HTMLElement {
     this._showDone(row, false);
     this._setTab("new");
     const bits = [note];
-    if (left.length) bits.push(`Left out, no longer in Home Assistant: ${left.join(", ")}.`);
-    if ((row.new_codes || []).length) bits.push(`New codes for: ${row.new_codes.join(", ")}.`);
+    if (left.length) bits.push(tr("manage.left_out_no_longer_in_home", { left: left.join(", ") }));
+    if ((row.new_codes || []).length) bits.push(tr("manage.new_codes_for_join", { names: row.new_codes.join(", ") }));
     if (bits.filter(Boolean).length) this._toast(bits.filter(Boolean).join(" "));
   }
 
   _presetSaveDialog(s) {
     const list = this._presets || [];
-    const name = el("input", { type: "text", maxlength: "80", value: s.label, "aria-label": "Name of the ready-made share",
-      placeholder: "Guest room" });
-    const sel = el("select", { "aria-label": "Save as" },
-      el("option", { value: "", text: "A new ready-made share" }),
-      ...list.map((p) => el("option", { value: p.id, text: `Replace “${p.name}”` })));
-    this._formDialog("Save as ready-made",
-      "Next time: pick it, type a name, Share. It keeps the devices, access, limits and how long it lasts. It never keeps people, codes or the link: each use makes a new link.",
-      [el("label", { class: "field", text: "Name" }), name, list.length ? el("label", { class: "field", text: "Save as" }) : null,
-        list.length ? sel : null].filter(Boolean), "Save", async () => {
+    const name = el("input", { type: "text", maxlength: "80", value: s.label, "aria-label": tr("manage.name_of_the_ready_made_share"),
+      placeholder: tr("manage.guest_room") });
+    const sel = el("select", { "aria-label": tr("manage.save_as") },
+      el("option", { value: "", text: tr("manage.a_new_ready_made_share") }),
+      ...list.map((p) => el("option", { value: p.id, text: tr("manage.replace_name", { name: p.name }) })));
+    this._formDialog(tr("manage.save_as_ready_made"),
+      tr("manage.next_time_pick_it_type_a"),
+      [el("label", { class: "field", text: tr("manage.name") }), name, list.length ? el("label", { class: "field", text: tr("manage.save_as") }) : null,
+        list.length ? sel : null].filter(Boolean), tr("manage.save"), async () => {
         const msg = { type: "xenia/preset_save", share_id: s.id, name: name.value.trim() };
-        if (!msg.name) throw new Error("Give it a name, for example Guest room.");
+        if (!msg.name) throw new Error(tr("manage.give_it_a_name_for_example"));
         if (sel.value) msg.replace = sel.value;
         const r = await this._ws(msg);
         this._presets = r.presets;
         this._paintPresets();
-        this._toast(`Saved “${r.preset.name}” as ready-made`);
+        this._toast(tr("manage.saved_name_as_ready_made", { name: r.preset.name }));
       });
   }
 
@@ -3099,10 +3143,10 @@ class XeniaPanel extends HTMLElement {
     const ctl = (p.entities || []).filter((e) => e.access === "control").length;
     const names = (p.entities || []).map((e) => e.name);
     const what = names.length > 3 ? `${names.slice(0, 3).join(", ")} +${names.length - 3}` : names.join(", ");
-    const bits = [what || plural(n, "device", "devices"), ctl ? (ctl === n ? "can control" : `controls ${ctl} of ${n}`) : "see only", durText(p)];
-    if (p.auth) bits.push("asks for a code");
-    if (p.public) bits.push("public");
-    if ((p.wifi || []).length) bits.push(`Wi-Fi ${p.wifi.join(", ")}`);
+    const bits = [what || tr("presets.n_devices", { n: n }), ctl ? (ctl === n ? tr("presets.can_control") : tr("presets.controls_ctl_of_n", { c: ctl, n })) : tr("presets.see_only"), durText(p)];
+    if (p.auth) bits.push(tr("presets.asks_for_a_code"));
+    if (p.public) bits.push(tr("presets.is_public"));
+    if ((p.wifi || []).length) bits.push(tr("presets.wi_fi_join", { wifi: p.wifi.join(", ") }));
     return bits.join(" · ");
   }
 
@@ -3116,56 +3160,56 @@ class XeniaPanel extends HTMLElement {
       const using = this._presetUse === p.id;
       const row = el("div", { class: "preset" },
         el("div", { class: "txt" }, el("b", { text: p.name }), el("span", { class: "muted small", text: this._presetSummary(p) })),
-        using ? null : el("button", { class: "btn primary", text: "Use", "data-fk": `preset:${p.id}:use`,
+        using ? null : el("button", { class: "btn primary", text: tr("presets.use"), "data-fk": `preset:${p.id}:use`,
           onclick: () => { this._presetUse = p.id; this._paintPresets(); const i = box.querySelector("input"); if (i) i.focus(); } }),
-        el("button", { class: "btn", text: "Edit", "data-fk": `preset:${p.id}:edit`, onclick: () => this._presetEditDialog(p) }),
-        el("button", { class: "btn danger", text: "Delete", "data-fk": `preset:${p.id}:rm`,
-          onclick: () => this._confirm(`Delete the ready-made share “${p.name}”?`, "Shares already made from it stay as they are.", "Delete",
-            async () => { this._presets = (await this._ws({ type: "xenia/preset_delete", preset_id: p.id })).presets; this._paintPresets(); this._toast("Deleted"); }) }));
+        el("button", { class: "btn", text: tr("presets.edit"), "data-fk": `preset:${p.id}:edit`, onclick: () => this._presetEditDialog(p) }),
+        el("button", { class: "btn danger", text: tr("presets.delete"), "data-fk": `preset:${p.id}:rm`,
+          onclick: () => this._confirm(tr("presets.delete_the_ready_made_share_name", { name: p.name }), tr("presets.shares_already_made_from_it_stay"), tr("presets.delete"),
+            async () => { this._presets = (await this._ws({ type: "xenia/preset_delete", preset_id: p.id })).presets; this._paintPresets(); this._toast(tr("presets.deleted")); }) }));
       if (using) {
-        const inp = el("input", { type: "text", maxlength: "60", "aria-label": p.auth ? "Name of the person it is for" : "Name for this share",
-          placeholder: p.auth ? "Who is it for? For example Anna" : `For example ${p.name} this weekend` });
+        const inp = el("input", { type: "text", maxlength: "60", "aria-label": p.auth ? tr("presets.name_of_the_person_it_is") : tr("presets.name_for_this_share"),
+          placeholder: p.auth ? tr("presets.who_is_it_for_for_example") : tr("presets.for_example_name_this_weekend", { name: p.name }) });
         const err = el("div", { class: "failure", role: "alert", hidden: true });
-        const go = el("button", { class: "btn primary", text: "Share", onclick: async () => {
+        const go = el("button", { class: "btn primary", text: tr("presets.share"), onclick: async () => {
           const nm = inp.value.trim();
-          if (!nm) { err.textContent = p.auth ? "Type the name of the person it is for." : "Type a name."; err.hidden = false; inp.focus(); return; }
-          go.disabled = true; go.textContent = "Sharing…";
+          if (!nm) { err.textContent = p.auth ? tr("presets.type_the_name_of_the_person") : tr("presets.type_a_name"); err.hidden = false; inp.focus(); return; }
+          go.disabled = true; go.textContent = tr("presets.sharing");
           try {
             const r = await this._ws({ type: "xenia/preset_use", preset_id: p.id, name: nm });
             this._afterNewShare(r, "");
           } catch (e) {
-            err.textContent = `Could not share it: ${errText(e)}`;
+            err.textContent = tr("presets.could_not_share_it_error", { error: errText(e) });
             err.hidden = false;
-            go.disabled = false; go.textContent = "Share";
+            go.disabled = false; go.textContent = tr("presets.share");
           }
         } });
         inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") go.click(); });
         row.appendChild(el("div", { class: "use" }, inp, go,
-          el("button", { class: "btn", text: "Cancel", onclick: () => { this._presetUse = null; this._paintPresets(); } }), err));
+          el("button", { class: "btn", text: tr("presets.cancel"), onclick: () => { this._presetUse = null; this._paintPresets(); } }), err));
       }
       return row;
     });
-    box.replaceChildren(el("div", { class: "step", text: "Ready-made shares" }),
-      el("p", { class: "muted small", text: "Pick one, type a name, Share. Each use makes a new link, with exactly what you saved in it." }),
+    box.replaceChildren(el("div", { class: "step", text: tr("presets.ready_made_shares") }),
+      el("p", { class: "muted small", text: tr("presets.pick_one_type_a_name_share") }),
       ...rows);
   }
 
   _presetEditDialog(p) {
-    const name = el("input", { type: "text", maxlength: "80", value: p.name, "aria-label": "Name" });
+    const name = el("input", { type: "text", maxlength: "80", value: p.name, "aria-label": tr("presets.name") });
     const list = PRESET_DURS();
     const cur = p.no_end ? "forever" : (list.find(([, , h]) => h === p.hours) || [null])[0];
-    if (!cur) list.unshift(["keep", `Keep (${durText(p)})`, undefined]);
+    if (!cur) list.unshift(["keep", tr("presets.keep_duration", { duration: durText(p) }), undefined]);
     const d = this._durPicker(list, cur || "keep");
-    this._formDialog(`Edit “${p.name}”`,
-      "To change what it shares, make a share with what you want and use Save as ready-made on it, replacing this one.",
-      [el("label", { class: "field", text: "Name" }), name, el("label", { class: "field", text: "Shares made from it last" }), d.box],
-      "Save", async () => {
+    this._formDialog(tr("presets.edit_name", { name: p.name }),
+      tr("presets.to_change_what_it_shares_make"),
+      [el("label", { class: "field", text: tr("presets.name") }), name, el("label", { class: "field", text: tr("presets.shares_made_from_it_last") }), d.box],
+      tr("presets.save"), async () => {
         const msg = { type: "xenia/preset_update", preset_id: p.id, ...d.msg() };
         if (name.value.trim() !== p.name) msg.name = name.value.trim();
         const r = await this._ws(msg);
         this._presets = r.presets;
         this._paintPresets();
-        this._toast("Saved");
+        this._toast(tr("presets.saved"));
       });
   }
 
@@ -3174,15 +3218,15 @@ class XeniaPanel extends HTMLElement {
     try {
       qr = qrSvg(s.link, 300);
     } catch (e) {
-      this._showError("This link is too long for a QR code. Copy it instead.");
+      this._showError(tr("presets.this_link_is_too_long_for"));
       return;
     }
-    const close = el("button", { class: "btn primary", text: "Done", onclick: () => this._closeDialog() });
+    const close = el("button", { class: "btn primary", text: tr("presets.done"), onclick: () => this._closeDialog() });
     const acts = el("div", { class: "actions" },
-      el("button", { class: "btn", text: "Copy link", onclick: () => this._copy(s.link) }), close);
+      el("button", { class: "btn", text: tr("presets.copy_link"), onclick: () => this._copy(s.link) }), close);
     this._openDialog(el("div", { class: "dialog", role: "dialog", "aria-modal": "true" },
       el("h3", { text: s.label }),
-      el("p", { class: "muted small", text: "Point a phone camera at this code to open the share. Another Home Assistant can paste the link in its Xenia panel, under Received." }),
+      el("p", { class: "muted small", text: tr("presets.point_a_phone_camera_at_this") }),
       (s.address || {}).mode === "internal" ? null : this._reachNote(),
       el("div", { class: "qr" }, qr),
       el("div", { class: "linktxt", text: s.link }),
@@ -3306,68 +3350,68 @@ class XeniaPanel extends HTMLElement {
 
     const head = editing
       ? el("div", { class: "card" },
-        el("h2", { class: "sect", text: `Editing “${f.orig.label}”` }),
-        el("p", { class: "muted small", text: SAME_LINK }))
+        el("h2", { class: "sect", text: tr("form.editing_label", { label: f.orig.label }) }),
+        el("p", { class: "muted small", text: SAME_LINK() }))
       : null;
 
     // 1. name
     this._labelIn = el("input", {
-      type: "text", maxlength: "80", id: "label", value: f.label, placeholder: "Babysitter tonight",
+      type: "text", maxlength: "80", id: "label", value: f.label, placeholder: tr("form.babysitter_tonight"),
       oninput: (ev) => { f.label = ev.target.value; },
     });
     const name = el("div", { class: "card" },
-      el("div", { class: "step", text: "1 · Name it" }),
-      el("label", { class: "field", for: "label", text: "Name it so you recognise it later" }), this._labelIn,
-      el("p", { class: "muted small", text: LINK_SAY }));
+      el("div", { class: "step", text: tr("form.n1_name_it") }),
+      el("label", { class: "field", for: "label", text: tr("form.name_it_so_you_recognise_it") }), this._labelIn,
+      el("p", { class: "muted small", text: LINK_SAY() }));
 
     // 2. what
-    this._modeSeg = el("div", { class: "seg big", role: "group", "aria-label": "How to choose" },
-      el("button", { "data-mode": "pick", text: "Pick devices", onclick: () => this._setMode("pick") }),
-      el("button", { "data-mode": "dash", text: "From a dashboard", onclick: () => this._setMode("dash") }));
+    this._modeSeg = el("div", { class: "seg big", role: "group", "aria-label": tr("form.how_to_choose") },
+      el("button", { "data-mode": "pick", text: tr("form.pick_devices"), onclick: () => this._setMode("pick") }),
+      el("button", { "data-mode": "dash", text: tr("form.from_a_dashboard"), onclick: () => this._setMode("dash") }));
     this._whatBody = el("div");
     this._countEl = el("div", { class: "count" });
     const what = el("div", { class: "card" },
-      el("div", { class: "step", text: "2 · What to share" }), this._modeSeg, this._whatBody, this._countEl);
+      el("div", { class: "step", text: tr("form.n2_what_to_share") }), this._modeSeg, this._whatBody, this._countEl);
 
     // 3. how long
-    this._durChips = el("div", { class: "chips", role: "group", "aria-label": "How long" });
-    this._maxIn = el("input", { type: "number", min: "1", step: "1", id: "maxuses", inputmode: "numeric", placeholder: "No limit", value: f.maxUses,
+    this._durChips = el("div", { class: "chips", role: "group", "aria-label": tr("form.how_long") });
+    this._maxIn = el("input", { type: "number", min: "1", step: "1", id: "maxuses", inputmode: "numeric", placeholder: tr("form.no_limit"), value: f.maxUses,
       oninput: (ev) => { f.maxUses = ev.target.value; } });
     const maxWrap = el("div", null,
-      el("label", { class: "field", for: "maxuses", text: "Limit how many times it can be opened (optional)" }),
+      el("label", { class: "field", for: "maxuses", text: tr("form.limit_how_many_times_it_can") }),
       el("div", { class: "row2" }, this._maxIn, el("span", { class: "muted small", text: editing
-        ? `Each time the link is opened counts once. Opened ${plural(f.orig.uses || 0, "time", "times")} so far. Empty means no limit.`
-        : "Each time the link is opened counts once." })));
+        ? tr("form.each_time_the_link_is_opened", { n: tr("form.n_times", { n: f.orig.uses || 0 }) })
+        : tr("form.each_time_the_link_is_opened_2") })));
     const when = el("div", { class: "card" },
-      el("div", { class: "step", text: "3 · How long" }), this._durChips, maxWrap);
+      el("div", { class: "step", text: tr("form.n3_how_long") }), this._durChips, maxWrap);
 
     // 4. sign-in
     this._authCb = el("input", { type: "checkbox", id: "auth", checked: f.auth,
       onchange: (ev) => { f.auth = ev.target.checked; this._syncAuth(); } });
     this._fPeopleList = el("ul", { class: "plist" });
-    this._pNameIn = el("input", { type: "text", maxlength: "60", value: f.pName, placeholder: "Name, for example Sam",
-      "aria-label": "Name of the person", oninput: (ev) => { f.pName = ev.target.value; } });
+    this._pNameIn = el("input", { type: "text", maxlength: "60", value: f.pName, placeholder: tr("form.name_for_example_sam"),
+      "aria-label": tr("form.name_of_the_person"), oninput: (ev) => { f.pName = ev.target.value; } });
     this._pCodeIn = el("input", { type: "text", maxlength: "32", value: f.pCode, autocomplete: "off", spellcheck: false,
-      placeholder: "Code (optional, made for you)", "aria-label": "Their code (optional)", oninput: (ev) => { f.pCode = ev.target.value; } });
+      placeholder: tr("form.code_optional_made_for_you"), "aria-label": tr("form.their_code_optional"), oninput: (ev) => { f.pCode = ev.target.value; } });
     for (const inp of [this._pNameIn, this._pCodeIn]) inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") this._addFormPerson(); });
     this._pErr = el("div", { class: "failure", role: "alert", hidden: true });
     this._peopleWrap = el("div", null,
-      el("label", { class: "field", text: "People" }),
+      el("label", { class: "field", text: tr("form.people") }),
       this._fPeopleList,
       el("div", { class: "addrow" }, this._pNameIn, this._pCodeIn,
-        el("button", { class: "btn", text: "Add person", onclick: () => this._addFormPerson() })),
+        el("button", { class: "btn", text: tr("form.add_person"), onclick: () => this._addFormPerson() })),
       this._pErr);
     const signin = el("div", { class: "card" },
-      el("div", { class: "step", text: "4 · Sign-in" }),
-      el("label", { class: "check", for: "auth" }, this._authCb, el("span", { text: "Ask for a code (sign-in)" })),
-      el("p", { class: "muted small", text: `Off: anyone with the link can use it. On: each person also types their own code, once. ${PEOPLE_SAY}` }),
+      el("div", { class: "step", text: tr("form.n4_sign_in") }),
+      el("label", { class: "check", for: "auth" }, this._authCb, el("span", { text: tr("form.ask_for_a_code_sign_in") })),
+      el("p", { class: "muted small", text: tr("form.off_anyone_with_the_link_can", { people_say: PEOPLE_SAY() }) }),
       this._peopleWrap);
 
     // 5. public link and load
     this._pubCb = el("input", { type: "checkbox", id: "public", checked: f.public,
       onchange: (ev) => { this._setPublic(ev.target.checked); } });
-    this._everyChips = el("div", { class: "chips", role: "group", "aria-label": "How often it updates" });
-    this._watchIn = el("input", { type: "number", min: "1", step: "1", id: "watchers", inputmode: "numeric", placeholder: "No limit", value: f.watchers,
+    this._everyChips = el("div", { class: "chips", role: "group", "aria-label": tr("form.how_often_it_updates") });
+    this._watchIn = el("input", { type: "number", min: "1", step: "1", id: "watchers", inputmode: "numeric", placeholder: tr("form.no_limit"), value: f.watchers,
       oninput: (ev) => { f.watchers = ev.target.value; } });
     this._perMinIn = el("input", { type: "number", min: "5", step: "1", id: "permin", inputmode: "numeric", placeholder: "240", value: f.perMin,
       oninput: (ev) => { f.perMin = ev.target.value; } });
@@ -3375,43 +3419,43 @@ class XeniaPanel extends HTMLElement {
       onchange: (ev) => { f.quiet = ev.target.checked; } });
     this._pubNote = el("p", { class: "muted small" });
     const load = el("div", { class: "card" },
-      el("div", { class: "step", text: "5 · Public link and load" }),
-      el("label", { class: "check", for: "public" }, this._pubCb, el("span", { text: "Public link (for posting anywhere)" })),
+      el("div", { class: "step", text: tr("form.n5_public_link_and_load") }),
+      el("label", { class: "check", for: "public" }, this._pubCb, el("span", { text: tr("form.public_link_for_posting_anywhere") })),
       this._pubNote,
-      el("label", { class: "field", text: "How often it updates" }), this._everyChips,
-      el("p", { class: "muted small", text: "Slower updates mean less work for your home when many people watch. Changes in between are folded into one." }),
-      el("label", { class: "field", for: "watchers", text: "Most people watching at once" }), this._watchIn,
-      el("label", { class: "field", for: "permin", text: "Most requests per minute from one place" }), this._perMinIn,
-      el("label", { class: "check", for: "quiet" }, this._quietCb, el("span", { text: "Count opens per hour instead of listing each one" })));
+      el("label", { class: "field", text: tr("form.how_often_it_updates") }), this._everyChips,
+      el("p", { class: "muted small", text: tr("form.slower_updates_mean_less_work_for") }),
+      el("label", { class: "field", for: "watchers", text: tr("form.most_people_watching_at_once") }), this._watchIn,
+      el("label", { class: "field", for: "permin", text: tr("form.most_requests_per_minute_from_one") }), this._perMinIn,
+      el("label", { class: "check", for: "quiet" }, this._quietCb, el("span", { text: tr("form.count_opens_per_hour_instead_of") })));
     // announce-seam: quiet hours for spoken messages, shown when a speaker can announce
     this._aqFromIn = el("input", { type: "time", id: "aqfrom", value: f.aqFrom, oninput: (ev) => { f.aqFrom = ev.target.value; } });
     this._aqToIn = el("input", { type: "time", id: "aqto", value: f.aqTo, oninput: (ev) => { f.aqTo = ev.target.value; } });
     this._aqWrap = el("div", { hidden: ![...f.selected.values()].includes("announce") },
-      el("label", { class: "field", for: "aqfrom", text: "No spoken messages from" }), this._aqFromIn,
-      el("label", { class: "field", for: "aqto", text: "until" }), this._aqToIn,
-      el("p", { class: "muted small", text: "For example 22:00 until 07:00. Leave empty to allow messages at any time. Each person can send one message every 15 seconds and 20 an hour." }));
+      el("label", { class: "field", for: "aqfrom", text: tr("form.no_spoken_messages_from") }), this._aqFromIn,
+      el("label", { class: "field", for: "aqto", text: tr("form.until") }), this._aqToIn,
+      el("p", { class: "muted small", text: tr("form.for_example_22_00_until_07") }));
     load.appendChild(this._aqWrap);
 
     // 6. history
-    this._histChips = el("div", { class: "chips", role: "group", "aria-label": "History" });
+    this._histChips = el("div", { class: "chips", role: "group", "aria-label": tr("form.history") });
     this._hFromIn = el("input", { type: "datetime-local", id: "hfrom", value: f.hFrom, oninput: (ev) => { f.hFrom = ev.target.value; } });
     this._hToIn = el("input", { type: "datetime-local", id: "hto", value: f.hTo, oninput: (ev) => { f.hTo = ev.target.value; } });
     this._hPeriod = el("div", null,
-      el("label", { class: "field", for: "hfrom", text: "From" }), this._hFromIn,
-      el("label", { class: "field", for: "hto", text: "To" }), this._hToIn);
+      el("label", { class: "field", for: "hfrom", text: tr("form.from") }), this._hFromIn,
+      el("label", { class: "field", for: "hto", text: tr("form.to_time") }), this._hToIn);
     const hist = el("div", { class: "card" },
-      el("div", { class: "step", text: "6 · History" }),
-      el("p", { class: "muted small", text: "Let them look back at what the shared devices did: only those devices, only this period. Nothing from before or after it." }),
+      el("div", { class: "step", text: tr("form.n6_history") }),
+      el("p", { class: "muted small", text: tr("form.let_them_look_back_at_what") }),
       this._histChips, this._hPeriod);
     this._histCard = hist;
 
     // 7. more options: share-level limits, collapsed until opened
     const more = this._buildMore();
 
-    this._createBtn = el("button", { class: "btn primary", text: editing ? "Save changes" : "Create share", onclick: () => this._save() });
+    this._createBtn = el("button", { class: "btn primary", text: editing ? tr("form.save_changes") : tr("form.create_share"), onclick: () => this._save() });
     this._formErr = el("div", { class: "failure", role: "alert", hidden: true });
     const foot = el("div", { class: "footer" }, this._createBtn,
-      editing ? el("button", { class: "btn", text: "Cancel", onclick: () => this._resetForm("shared") }) : null,
+      editing ? el("button", { class: "btn", text: tr("form.cancel"), onclick: () => this._resetForm("shared") }) : null,
       this._formErr);
 
     this._signinCard = signin;
@@ -3419,7 +3463,7 @@ class XeniaPanel extends HTMLElement {
     this._rows = new Map();
     // A co-owner home rules out the parts below; each says so instead of silently changing.
     this._coNotes = [when, signin, load].map((card) => {
-      const n = el("p", { class: "muted small", hidden: true, text: CO_WHY });
+      const n = el("p", { class: "muted small", hidden: true, text: CO_WHY() });
       card.insertBefore(n, card.children[1]);
       return n;
     });
@@ -3463,15 +3507,15 @@ class XeniaPanel extends HTMLElement {
     this._moreBtn = el("button", { class: "btn", "aria-expanded": String(!!f.moreOpen),
       onclick: () => { f.moreOpen = !f.moreOpen; this._syncMore(); } });
     // a. what kind of share
-    this._scopeSeg = el("div", { class: "seg big", role: "group", "aria-label": "What kind of share" },
-      ...SCOPES.map(([k, name]) => el("button", { "data-scope": k, text: name, onclick: () => this._setScope(k) })));
+    this._scopeSeg = el("div", { class: "seg big", role: "group", "aria-label": tr("form.what_kind_of_share") },
+      ...SCOPES().map(([k, name]) => el("button", { "data-scope": k, text: name, onclick: () => this._setScope(k) })));
     this._scopeSay = el("p", { class: "muted small" });
-    this._statsChips = el("div", { class: "chips", role: "group", "aria-label": "Summaries of" });
+    this._statsChips = el("div", { class: "chips", role: "group", "aria-label": tr("form.summaries_of") });
     const kind = el("div", null,
-      el("h3", { text: "What kind of share" }), this._scopeSeg, this._scopeSay, this._statsChips);
+      el("h3", { text: tr("form.what_kind_of_share") }), this._scopeSeg, this._scopeSay, this._statsChips);
     // b. opens only when
     this._openCb = el("input", { type: "checkbox", id: "openson", onchange: (ev) => this._setOpensOn(ev.target.checked) });
-    this._openSel = el("select", { id: "openson-ent", "aria-label": "Device it opens on",
+    this._openSel = el("select", { id: "openson-ent", "aria-label": tr("form.device_it_opens_on"),
       onchange: (ev) => this._pickOpensOn(ev.target.value) });
     const ids = Object.keys(this._hass.states).filter((eid) => !NOT_A_CONDITION.has(domainOf(eid)))
       .sort((a, b) => friendly(this._hass, a).localeCompare(friendly(this._hass, b)));
@@ -3479,57 +3523,57 @@ class XeniaPanel extends HTMLElement {
     for (const eid of ids) this._openSel.appendChild(el("option", { value: eid, text: `${friendly(this._hass, eid)} (${eid})` }));
     this._openList = el("datalist", { id: "openson-states" });
     this._openState = el("input", { type: "text", id: "openson-state", maxlength: "60", list: "openson-states",
-      "aria-label": "State it opens on", placeholder: "on",
+      "aria-label": tr("form.state_it_opens_on"), placeholder: "on",
       oninput: (ev) => { if (f.opensOn) f.opensOn.state = ev.target.value; this._moreSummary(); } });
     this._openFields = el("div", { class: "row2" },
-      el("div", null, el("label", { class: "field", for: "openson-ent", text: "Device" }), this._openSel),
-      el("div", null, el("label", { class: "field", for: "openson-state", text: "Is" }), this._openState, this._openList));
+      el("div", null, el("label", { class: "field", for: "openson-ent", text: tr("form.device") }), this._openSel),
+      el("div", null, el("label", { class: "field", for: "openson-state", text: tr("form.is") }), this._openState, this._openList));
     this._openBox = el("div", { class: "sub" },
-      el("h3", { text: "Opens only on an event" }),
+      el("h3", { text: tr("form.opens_only_on_an_event") }),
       el("label", { class: "check", for: "openson" }, this._openCb,
-        el("span", { text: "Control only while one of my devices is in a state" })),
-      el("p", { class: "muted small", text: "For example the water valve only while the leak sensor is on. The rest of the time they can see, not control." }),
+        el("span", { text: tr("form.control_only_while_one_of_my") })),
+      el("p", { class: "muted small", text: tr("form.for_example_the_water_valve_only") }),
       this._openFields);
     // c. Wi-Fi
     this._credList = el("div");
-    this._credAdd = el("button", { class: "btn", text: "Add a Wi-Fi network", onclick: () => {
+    this._credAdd = el("button", { class: "btn", text: tr("form.add_a_wi_fi_network"), onclick: () => {
       f.creds.push({ ssid: "", security: "WPA", secret: "" });
       this._paintCreds();
       const ins = this._credList.querySelectorAll("input[type=text]");
       if (ins.length) ins[ins.length - 1].focus();
     } });
     this._credBox = el("div", { class: "sub" },
-      el("h3", { text: "Wi-Fi" }),
-      el("p", { class: "muted small", text: "The page shows the network's name, and the password with a join QR code only when they ask. A saved password is never shown here again; leave it empty to keep it." }),
+      el("h3", { text: tr("form.wi_fi") }),
+      el("p", { class: "muted small", text: tr("form.the_page_shows_the_network_s") }),
       this._credList, el("div", { class: "actions" }, this._credAdd));
     // d. co-owner home
     this._coIn = el("input", { type: "text", id: "coowner", maxlength: "100", value: f.co, autocomplete: "off", spellcheck: false,
-      placeholder: "abcd…wxyz (32 letters and digits)", oninput: (ev) => { f.co = ev.target.value; this._syncCo(); } });
+      placeholder: tr("form.abcd_wxyz_32_letters_and_digits"), oninput: (ev) => { f.co = ev.target.value; this._syncCo(); } });
     this._coBox = el("div", { class: "sub" },
-      el("h3", { text: "Co-owner home" }),
-      el("p", { class: "muted small", text: CO_SAY }),
-      el("label", { class: "field", for: "coowner", text: "The other home's name for homes (its Xenia panel → This home)" }),
+      el("h3", { text: tr("form.co_owner_home") }),
+      el("p", { class: "muted small", text: CO_SAY() }),
+      el("label", { class: "field", for: "coowner", text: tr("form.the_other_home_s_name_for") }),
       this._coIn);
     // e. the link's address
-    this._addrSel = el("select", { id: "addrmode", "aria-label": "Address in the link",
+    this._addrSel = el("select", { id: "addrmode", "aria-label": tr("form.address_in_the_link"),
       onchange: (ev) => { f.addrMode = ev.target.value; this._syncAddr(); } },
-      ...ADDRESS_CHOICES.map(([k, name]) => el("option", { value: k, text: name })));
+      ...ADDRESS_CHOICES().map(([k, name]) => el("option", { value: k, text: name })));
     this._addrSel.value = f.addrMode;
     this._addrIn = el("input", { type: "url", id: "addrurl", maxlength: "200", value: f.addrUrl, autocomplete: "off", spellcheck: false,
       placeholder: "https://home.example.com", oninput: (ev) => { f.addrUrl = ev.target.value; this._addrCheck.textContent = ""; } });
     this._addrSay = el("p", { class: "muted small" });
     this._addrCheck = el("p", { class: "small", role: "status" });
-    this._addrCheckBtn = el("button", { class: "btn", text: "Check it", onclick: () => this._checkAddr() });
-    this._addrUrlRow = el("div", null, el("label", { class: "field", for: "addrurl", text: "Your https address" }),
+    this._addrCheckBtn = el("button", { class: "btn", text: tr("form.check_it"), onclick: () => this._checkAddr() });
+    this._addrUrlRow = el("div", null, el("label", { class: "field", for: "addrurl", text: tr("form.your_https_address") }),
       el("div", { class: "addrow" }, this._addrIn, this._addrCheckBtn), this._addrCheck);
-    this._addrBox = el("div", { class: "sub" }, el("h3", { text: "Address in the link" }),
-      el("label", { class: "field", for: "addrmode", text: "Which address the link and QR code use" }), this._addrSel,
+    this._addrBox = el("div", { class: "sub" }, el("h3", { text: tr("form.address_in_the_link") }),
+      el("label", { class: "field", for: "addrmode", text: tr("form.which_address_the_link_and_qr") }), this._addrSel,
       this._addrSay, this._addrUrlRow);
     this._moreBody = el("div", null, kind, this._openBox, this._credBox, this._coBox, this._addrBox);
     this._syncAddr();
     this._paintCreds();
     return el("div", { class: "card" },
-      el("div", { class: "step", text: "7 · More options" }),
+      el("div", { class: "step", text: tr("form.n7_more_options") }),
       el("div", { class: "row2 morehead" }, this._moreSum, this._moreBtn),
       this._moreBody);
   }
@@ -3539,15 +3583,15 @@ class XeniaPanel extends HTMLElement {
     if (!this._moreBody) return;
     this._moreBody.hidden = !f.moreOpen;
     this._moreBtn.setAttribute("aria-expanded", String(!!f.moreOpen));
-    this._moreBtn.textContent = f.moreOpen ? "Hide" : "Show";
+    this._moreBtn.textContent = f.moreOpen ? tr("form.hide") : tr("form.show");
     for (const b of this._scopeSeg.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.scope === f.scope));
     this._scopeSay.textContent = f.scope === "presence"
-      ? "People and trackers only, as home / away / a named zone. No position, no time of change, no history. Everything is see only."
+      ? tr("form.people_and_trackers_only_as_home")
       : f.scope === "stats"
-        ? "Sensors with numbers only, as hourly lowest / average / highest of whole hours. Never the reading itself, no history. Everything is see only."
-        : "Devices as they are, with the access you chose above.";
+        ? tr("form.sensors_with_numbers_only_as_hourly")
+        : tr("form.devices_as_they_are_with_the");
     this._statsChips.hidden = f.scope !== "stats";
-    this._statsChips.replaceChildren(...STATS_CHOICES.map(([h, name]) => el("button", {
+    this._statsChips.replaceChildren(...STATS_CHOICES().map(([h, name]) => el("button", {
       class: "chip", text: name, "aria-pressed": String(f.statsHours === h),
       onclick: () => { f.statsHours = h; this._syncMore(); },
     })));
@@ -3568,20 +3612,20 @@ class XeniaPanel extends HTMLElement {
     const f = this._form;
     if (!this._moreSum) return;
     const bits = [];
-    if (f.scope === "presence") bits.push("Presence only");
-    if (f.scope === "stats") bits.push(`Summaries of the ${f.statsHours === 168 ? "last 7 days" : "last 24 hours"}`);
-    if (f.opensOn && !f.scope && !f.public) bits.push(`Opens while ${friendly(this._hass, f.opensOn.entity_id)} is ${f.opensOn.state || "…"}`);
+    if (f.scope === "presence") bits.push(tr("form.presence_only"));
+    if (f.scope === "stats") bits.push(tr("form.summaries_of_the_statshours", { hours: f.statsHours === 168 ? tr("form.last_7_days") : tr("form.last_24_hours") }));
+    if (f.opensOn && !f.scope && !f.public) bits.push(tr("form.opens_while_name_is_state", { name: friendly(this._hass, f.opensOn.entity_id), state: f.opensOn.state || "…" }));
     const nets = f.creds.filter((c) => c.ssid.trim()).map((c) => c.ssid.trim());
-    if (nets.length && !f.public) bits.push(`Wi-Fi: ${nets.join(", ")}`);
-    if (f.co.trim()) bits.push(`Co-owner: ${f.co.trim()}`);
-    if (f.addrMode && f.addrMode !== "auto") bits.push(`Link address: ${(ADDRESS_CHOICES.find(([k]) => k === f.addrMode) || [0, ""])[1]}`);
-    this._moreSum.textContent = bits.length ? bits.join(" · ") : "Presence or summaries only, opening on an event, Wi-Fi, a co-owner home, the address in the link.";
+    if (nets.length && !f.public) bits.push(tr("form.wi_fi_join", { nets: nets.join(", ") }));
+    if (f.co.trim()) bits.push(tr("form.co_owner_trim", { home: f.co.trim() }));
+    if (f.addrMode && f.addrMode !== "auto") bits.push(tr("form.link_address_value", { address: (ADDRESS_CHOICES().find(([k]) => k === f.addrMode) || [0, ""])[1] }));
+    this._moreSum.textContent = bits.length ? bits.join(" · ") : tr("form.presence_or_summaries_only_opening_on");
   }
 
   _syncAddr() {
     const f = this._form;
     if (!this._addrSel) return;
-    this._addrSay.textContent = ADDRESS_SAY[f.addrMode] || "";
+    this._addrSay.textContent = ADDRESS_SAY()[f.addrMode] || "";
     this._addrUrlRow.hidden = f.addrMode !== "custom";
     this._moreSummary();
   }
@@ -3591,7 +3635,7 @@ class XeniaPanel extends HTMLElement {
     const f = this._form;
     if (f.addrMode !== "custom") return { address: f.addrMode === "auto" ? null : { mode: f.addrMode } };
     const u = f.addrUrl.trim();
-    if (!/^https:\/\/[^/?#@\s]+\/?$/i.test(u)) return { error: "Type your own address as https://your.domain, and nothing after it." };
+    if (!/^https:\/\/[^/?#@\s]+\/?$/i.test(u)) return { error: tr("form.type_your_own_address_as_https") };
     return { address: { mode: "custom", url: u } };
   }
 
@@ -3600,10 +3644,10 @@ class XeniaPanel extends HTMLElement {
     const fa = this._formAddress();
     if (fa.error) { this._addrCheck.textContent = fa.error; return; }
     this._addrCheckBtn.disabled = true;
-    this._addrCheck.textContent = "Checking from this home…";
+    this._addrCheck.textContent = tr("form.checking_from_this_home");
     try {
       const r = await this._ws({ type: "xenia/reach", url: f.addrUrl.trim(), force: true });
-      this._addrCheck.textContent = r.state === "ok" ? "It answers over https with a valid certificate, as this Home Assistant." : r.say;
+      this._addrCheck.textContent = r.state === "ok" ? tr("form.it_answers_over_https_with_a") : r.say;
     } catch (e) {
       this._addrCheck.textContent = errText(e);
     } finally {
@@ -3654,7 +3698,7 @@ class XeniaPanel extends HTMLElement {
       }
       f.hist = "none";
       f.opensOn = null;
-      if (off.length) this._toast(`Taken off, they don't fit: ${off.slice(0, 3).join(", ")}${off.length > 3 ? ` +${off.length - 3} more` : ""}`);
+      if (off.length) this._toast(tr("form.taken_off_they_don_t_fit", { names: off.slice(0, 3).join(", "), more: off.length > 3 ? tr("form.length_more", { n: off.length - 3 }) : "" }));
     }
     this._syncMore();
     this._syncHistory();
@@ -3676,21 +3720,21 @@ class XeniaPanel extends HTMLElement {
   _paintCreds() {
     const f = this._form;
     const rows = f.creds.map((c, i) => {
-      const ssid = el("input", { type: "text", maxlength: "32", value: c.ssid, placeholder: "Network name",
-        "aria-label": "Wi-Fi network name", oninput: (ev) => { c.ssid = ev.target.value; this._moreSummary(); } });
-      const sec = el("select", { "aria-label": "Wi-Fi security",
+      const ssid = el("input", { type: "text", maxlength: "32", value: c.ssid, placeholder: tr("form.network_name"),
+        "aria-label": tr("form.wi_fi_network_name"), oninput: (ev) => { c.ssid = ev.target.value; this._moreSummary(); } });
+      const sec = el("select", { "aria-label": tr("form.wi_fi_security"),
         onchange: (ev) => { c.security = ev.target.value; pw.hidden = c.security === "nopass"; } });
-      for (const [v, name] of WIFI_SECURITY) {
+      for (const [v, name] of WIFI_SECURITY()) {
         const o = el("option", { value: v, text: name });
         if (v === c.security) o.selected = true;
         sec.appendChild(o);
       }
       const keeps = c.id && c.saved && c.saved !== "nopass";
       const pw = el("input", { type: "password", maxlength: "63", value: c.secret, autocomplete: "new-password",
-        placeholder: keeps ? "Saved. Leave empty to keep it" : "Password", "aria-label": "Wi-Fi password",
+        placeholder: keeps ? tr("form.saved_leave_empty_to_keep_it") : tr("form.password"), "aria-label": tr("form.wi_fi_password"),
         oninput: (ev) => { c.secret = ev.target.value; } });
       pw.hidden = c.security === "nopass";
-      const rm = el("button", { class: "btn danger", text: "Remove", onclick: () => {
+      const rm = el("button", { class: "btn danger", text: tr("form.remove"), onclick: () => {
         f.creds.splice(i, 1); this._paintCreds(); this._moreSummary();
       } });
       return el("div", { class: "credrow" }, ssid, sec, pw, rm);
@@ -3706,12 +3750,12 @@ class XeniaPanel extends HTMLElement {
     for (const c of f.creds) {
       const ssid = c.ssid.trim();
       if (!ssid && !c.secret && !c.id) continue;       // an empty row left over
-      if (!ssid || new TextEncoder().encode(ssid).length > 32) return { error: "A Wi-Fi name is 1 to 32 characters." };
+      if (!ssid || new TextEncoder().encode(ssid).length > 32) return { error: tr("form.a_wi_fi_name_is_1") };
       const keeps = c.id && c.saved && c.saved !== "nopass" && !c.secret;
       if (c.security === "WPA" && !keeps && (c.secret.length < 8 || c.secret.length > 63)) {
-        return { error: `The password for ${ssid} needs 8 to 63 characters.` };
+        return { error: tr("form.the_password_for_ssid_needs_8", { ssid }) };
       }
-      if (c.security === "WEP" && !keeps && !c.secret) return { error: `Type the password for ${ssid}.` };
+      if (c.security === "WEP" && !keeps && !c.secret) return { error: tr("form.type_the_password_for_ssid", { ssid }) };
       const o = { kind: "wifi", ssid, security: c.security };
       if (c.id) o.id = c.id;
       if (c.secret && c.security !== "nopass") o.secret = c.secret;
@@ -3730,14 +3774,14 @@ class XeniaPanel extends HTMLElement {
     const list = [];
     if (f.editId) {
       const u = parseTime(f.orig.until);
-      list.push(["keep", u ? `Keep current end (${fmtWhen(u)})` : "Keep current end (no end)", undefined]);
+      list.push(["keep", u ? tr("form.keep_current_end_when", { when: fmtWhen(u) }) : tr("form.keep_current_end_no_end"), undefined]);
     }
     list.push(
-      ["3h", "3 hours", 3],
-      ["tonight", "Tonight (until 06:00)", hoursUntilMorning()],
-      ["24h", "24 hours", 24],
-      ["7d", "7 days", 168],
-      ["forever", "No end", null]);
+      ["3h", tr("form.n3_hours"), 3],
+      ["tonight", tr("form.tonight_until_06_00"), hoursUntilMorning()],
+      ["24h", tr("form.n24_hours"), 24],
+      ["7d", tr("form.n7_days"), 168],
+      ["forever", tr("form.no_end"), null]);
     return list;
   }
 
@@ -3777,9 +3821,9 @@ class XeniaPanel extends HTMLElement {
     this._pubCb.checked = f.public;
     this._signinCard.hidden = f.public;
     this._pubNote.textContent = f.public
-      ? "Anyone with the link can see the chosen devices. Nobody can control them, and there is no sign-in. Limits below are filled in to protect your home; change them if you like."
-      : "Off: the link is for the people you send it to. Turn on to post a link publicly, for example a weather sensor.";
-    this._everyChips.replaceChildren(...EVERY_CHOICES.map(([v, name]) => el("button", {
+      ? tr("form.anyone_with_the_link_can_see")
+      : tr("form.off_the_link_is_for_the");
+    this._everyChips.replaceChildren(...EVERY_CHOICES().map(([v, name]) => el("button", {
       class: "chip", text: name, "aria-pressed": String((f.every || 0) === v),
       onclick: () => { f.every = v; this._syncPublic(); },
     })));
@@ -3794,7 +3838,7 @@ class XeniaPanel extends HTMLElement {
 
   _syncHistory() {
     const f = this._form;
-    this._histChips.replaceChildren(...HISTORY_CHOICES.map(([v, name]) => el("button", {
+    this._histChips.replaceChildren(...HISTORY_CHOICES().map(([v, name]) => el("button", {
       class: "chip", text: name, "aria-pressed": String(f.hist === v),
       onclick: () => { f.hist = v; this._syncHistory(); },
     })));
@@ -3809,9 +3853,9 @@ class XeniaPanel extends HTMLElement {
     if (f.hist !== "period") return { hist: { hours: f.hist } };
     const a = f.hFrom ? new Date(f.hFrom).getTime() / 1000 : NaN;
     const b = f.hTo ? new Date(f.hTo).getTime() / 1000 : NaN;
-    if (!Number.isFinite(a)) return { error: "Pick when the history period starts.", focus: this._hFromIn };
-    if (!Number.isFinite(b)) return { error: "Pick when the history period ends.", focus: this._hToIn };
-    if (b <= a) return { error: "The history period has to end after it starts.", focus: this._hToIn };
+    if (!Number.isFinite(a)) return { error: tr("form.pick_when_the_history_period_starts"), focus: this._hFromIn };
+    if (!Number.isFinite(b)) return { error: tr("form.pick_when_the_history_period_ends"), focus: this._hToIn };
+    if (b <= a) return { error: tr("form.the_history_period_has_to_end"), focus: this._hToIn };
     return { hist: { from: a, to: b } };
   }
 
@@ -3820,18 +3864,18 @@ class XeniaPanel extends HTMLElement {
     const f = this._form;
     const lim = {};
     if (f.every) lim.every = f.every;
-    for (const [key, val, min, what, inp] of [["watchers", f.watchers, 1, "People watching at once", this._watchIn],
-      ["per_minute", f.perMin, 5, "Requests per minute", this._perMinIn]]) {
+    for (const [key, val, min, what, inp] of [["watchers", f.watchers, 1, tr("form.people_watching_at_once"), this._watchIn],
+      ["per_minute", f.perMin, 5, tr("form.requests_per_minute"), this._perMinIn]]) {
       if (!String(val).trim()) continue;
       const n = Number(val);
-      if (!Number.isInteger(n) || n < min) return { error: `${what} must be a whole number, ${min} or more.`, focus: inp };
+      if (!Number.isInteger(n) || n < min) return { error: tr("form.what_must_be_a_whole_number", { what, min }), focus: inp };
       lim[key] = n;
     }
     if (f.quiet) lim.quiet = true;
     // announce-seam: quiet hours for spoken messages, both times or none
     if (f.aqFrom || f.aqTo) {
-      if (!f.aqFrom || !f.aqTo) return { error: "Quiet hours need a start and an end time.", focus: f.aqFrom ? this._aqToIn : this._aqFromIn };
-      if (f.aqFrom === f.aqTo) return { error: "Quiet hours have to end at another time than they start.", focus: this._aqToIn };
+      if (!f.aqFrom || !f.aqTo) return { error: tr("form.quiet_hours_need_a_start_and"), focus: f.aqFrom ? this._aqToIn : this._aqFromIn };
+      if (f.aqFrom === f.aqTo) return { error: tr("form.quiet_hours_have_to_end_at"), focus: this._aqToIn };
       if ([...this._form.selected.values()].includes("announce")) lim.announce_quiet = `${f.aqFrom}-${f.aqTo}`;
     }
     return { lim };
@@ -3852,7 +3896,7 @@ class XeniaPanel extends HTMLElement {
     for (const p of f.orig ? activePeople(f.orig) : []) {
       if (!f.winEdits.has(p.id)) f.winEdits.set(p.id, copyWins(p.windows));
       const li = el("li", null, el("div", { class: "who" }, el("b", { text: p.name }),
-        el("span", { class: "muted small" }, "Code ", el("span", { class: "code", text: p.code || "" }), " · already on this share")));
+        el("span", { class: "muted small" }, tr("form.code"), el("span", { class: "code", text: p.code || "" }), tr("form.already_on_this_share"))));
       this._whenFor(li, `p:${p.id}`, p.name, f.winEdits.get(p.id));
       items.push(li);
     }
@@ -3861,18 +3905,18 @@ class XeniaPanel extends HTMLElement {
       const li = el("li", null,
         el("div", { class: "who" }, el("b", { text: p.name }),
           p.code
-            ? el("span", { class: "muted small" }, "Code ", el("span", { class: "code", text: p.code }))
-            : el("span", { class: "muted small", text: "A code is made for them when you save" })));
+            ? el("span", { class: "muted small" }, tr("form.code"), el("span", { class: "code", text: p.code }))
+            : el("span", { class: "muted small", text: tr("form.a_code_is_made_for_them") })));
       const btn = this._whenFor(li, `n:${i}`, p.name, p.windows);
-      btn.after(el("button", { class: "btn danger", text: "Take off", onclick: () => {
+      btn.after(el("button", { class: "btn danger", text: tr("form.take_off"), onclick: () => {
         f.people.splice(i, 1);
         f.winOpen = new Set([...f.winOpen].filter((k) => !k.startsWith("n:")));
         this._renderFormPeople();
       } }));
       items.push(li);
     });
-    if (!items.length) items.push(el("li", { class: "muted", text: "Nobody yet. Add each person who should get in. You can add more later." }));
-    if (f.orig) items.push(el("li", { class: "muted small", text: "Remove people from the share's Sign-in section under Shared by me." }));
+    if (!items.length) items.push(el("li", { class: "muted", text: tr("form.nobody_yet_add_each_person_who") }));
+    if (f.orig) items.push(el("li", { class: "muted small", text: tr("form.remove_people_from_the_share_s") }));
     this._fPeopleList.replaceChildren(...items);
   }
 
@@ -3880,9 +3924,9 @@ class XeniaPanel extends HTMLElement {
   _whenFor(li, key, name, list) {
     const f = this._form;
     const open = f.winOpen.has(key);
-    const btn = el("button", { class: "disc", "aria-expanded": String(open), title: `When ${name} may use it`,
-      "data-when": key, text: `When: ${winText(list)}` });
-    const box = this._winEditor(list, () => { btn.textContent = `When: ${winText(list)}`; });
+    const btn = el("button", { class: "disc", "aria-expanded": String(open), title: tr("form.when_name_may_use_it", { name }),
+      "data-when": key, text: tr("form.when_times", { times: winText(list) }) });
+    const box = this._winEditor(list, () => { btn.textContent = tr("form.when_times", { times: winText(list) }); });
     box.hidden = !open;
     btn.addEventListener("click", () => {
       const now = box.hidden;
@@ -3901,10 +3945,10 @@ class XeniaPanel extends HTMLElement {
       const kids = [];
       list.forEach((w, i) => {
         const over = el("span", { class: "muted small" });
-        const sayOver = () => setText(over, w.from && w.to && w.to < w.from ? "Runs over midnight" : "");
-        const days = el("div", { class: "chips days", role: "group", "aria-label": "Days" },
+        const sayOver = () => setText(over, w.from && w.to && w.to < w.from ? tr("form.runs_over_midnight") : "");
+        const days = el("div", { class: "chips days", role: "group", "aria-label": tr("form.days") },
           ...DAY_KEYS.map((d) => el("button", {
-            class: "chip day", text: DAY_SHORT[d], "aria-pressed": String(w.days.includes(d)),
+            class: "chip day", text: DAY_SHORT()[d], "aria-pressed": String(w.days.includes(d)),
             onclick: (ev) => {
               const k = w.days.indexOf(d);
               if (k >= 0) w.days.splice(k, 1); else w.days.push(d);
@@ -3912,18 +3956,18 @@ class XeniaPanel extends HTMLElement {
               onChange();
             },
           })));
-        const from = el("input", { type: "time", value: w.from, "aria-label": "From",
+        const from = el("input", { type: "time", value: w.from, "aria-label": tr("form.from"),
           oninput: (ev) => { w.from = ev.target.value; sayOver(); onChange(); } });
-        const to = el("input", { type: "time", value: w.to, "aria-label": "To",
+        const to = el("input", { type: "time", value: w.to, "aria-label": tr("form.to"),
           oninput: (ev) => { w.to = ev.target.value; sayOver(); onChange(); } });
         sayOver();
         kids.push(el("div", { class: "win" }, days,
-          el("div", { class: "addrow" }, from, el("span", { class: "muted", text: "to" }), to, over,
-            el("button", { class: "btn danger", text: "Remove", onclick: () => { list.splice(i, 1); paint(); onChange(); } }))));
+          el("div", { class: "addrow" }, from, el("span", { class: "muted", text: tr("form.to_time") }), to, over,
+            el("button", { class: "btn danger", text: tr("form.remove"), onclick: () => { list.splice(i, 1); paint(); onChange(); } }))));
       });
-      if (!list.length) kids.push(el("p", { class: "muted small", text: "Any time. Add a time to allow them only then, every week, in this home's time zone. An end before the start runs over midnight." }));
+      if (!list.length) kids.push(el("p", { class: "muted small", text: tr("form.any_time_add_a_time_to") }));
       if (list.length < MAX_WINDOWS) {
-        kids.push(el("button", { class: "btn", text: list.length ? "Add another time" : "Add a time", onclick: () => {
+        kids.push(el("button", { class: "btn", text: list.length ? tr("form.add_another_time") : tr("form.add_a_time"), onclick: () => {
           list.push({ days: ["mon", "tue", "wed", "thu", "fri"], from: "08:00", to: "18:00" });
           paint();
           onChange();
@@ -3942,10 +3986,10 @@ class XeniaPanel extends HTMLElement {
     const code = f.pCode.trim();
     const bad = (t, inp) => { this._pErr.textContent = t; this._pErr.hidden = false; inp.focus(); return false; };
     this._pErr.hidden = true;
-    if (!name) return bad("Type the person's name first.", this._pNameIn);
-    if (code && (code.length < 6 || code.length > 32)) return bad("A code needs 6 to 32 characters. Leave it empty to get one made for you.", this._pCodeIn);
+    if (!name) return bad(tr("form.type_the_person_s_name_first"), this._pNameIn);
+    if (code && (code.length < 6 || code.length > 32)) return bad(tr("form.a_code_needs_6_to_32"), this._pCodeIn);
     const taken = [...f.people, ...(f.orig ? activePeople(f.orig) : [])].map((p) => p.code).filter(Boolean);
-    if (code && taken.includes(code)) return bad("Someone on this share already has that code.", this._pCodeIn);
+    if (code && taken.includes(code)) return bad(tr("form.someone_on_this_share_already_has"), this._pCodeIn);
     f.people.push(code ? { name, code, windows: [] } : { name, windows: [] });
     f.pName = ""; f.pCode = "";
     this._pNameIn.value = ""; this._pCodeIn.value = "";
@@ -3976,7 +4020,7 @@ class XeniaPanel extends HTMLElement {
     const dom = domainOf(eid);
     const fits = this._allowed(eid);
     const row = el("div", { class: "erow" + (st && fits ? "" : " missing"),
-      title: fits ? null : "Does not fit this kind of share (More options)" });
+      title: fits ? null : tr("form.does_not_fit_this_kind_of") });
     const cb = el("input", { type: "checkbox", checked: f.selected.has(eid), disabled: (!st || !fits) && !f.selected.has(eid),
       "aria-label": friendly(this._hass, eid),
       onchange: (ev) => {
@@ -3985,7 +4029,7 @@ class XeniaPanel extends HTMLElement {
         this._syncRow(eid);
         this._updateCount();
       } });
-    const stSpan = el("span", { class: "st", text: st ? stateText(st) : "Not found" });
+    const stSpan = el("span", { class: "st", text: st ? stateText(st) : tr("form.not_found") });
     if (st) {
       if (!this._live.has(eid)) this._live.set(eid, []);
       this._live.get(eid).push(stSpan);
@@ -3996,40 +4040,40 @@ class XeniaPanel extends HTMLElement {
     row.appendChild(stSpan);
     const side = el("div", { class: "side" });
     if (NOTIFY_DOMAINS.has(dom)) {
-      const w = el("span", { class: "wi", title: "You will be notified every time this is used." }, icon("warn"));
+      const w = el("span", { class: "wi", title: tr("form.you_will_be_notified_every_time") }, icon("warn"));
       side.appendChild(w);
     }
     let seg = null;
-    const vo = el("span", { class: "viewonly", text: "See only" });
+    const vo = el("span", { class: "viewonly", text: tr("form.see_only") });
     const limBtn = el("button", { class: "disc", "aria-expanded": "false", hidden: true,
-      title: "Limits for this device", onclick: () => this._toggleLim(eid) });
+      title: tr("form.limits_for_this_device"), onclick: () => this._toggleLim(eid) });
     side.appendChild(limBtn);
     if (SPEAKER_DOMAINS.has(dom)) {
       // announce-seam: a speaker can also take spoken messages ("Can announce"), apart from play/pause control.
-      seg = el("div", { class: "seg", role: "group", "aria-label": "Speaker" },
-        el("button", { "data-a": "view", text: "See only", onclick: () => this._setAccess(eid, "view") }),
-        dom === "media_player" ? el("button", { "data-a": "control", text: "Can control", onclick: () => this._setAccess(eid, "control") }) : null,
-        el("button", { "data-a": "announce", text: "Can announce", onclick: () => this._setAccess(eid, "announce") }));
+      seg = el("div", { class: "seg", role: "group", "aria-label": tr("form.speaker") },
+        el("button", { "data-a": "view", text: tr("form.see_only"), onclick: () => this._setAccess(eid, "view") }),
+        dom === "media_player" ? el("button", { "data-a": "control", text: tr("form.can_control"), onclick: () => this._setAccess(eid, "control") }) : null,
+        el("button", { "data-a": "announce", text: tr("form.can_announce"), onclick: () => this._setAccess(eid, "announce") }));
       side.appendChild(seg);
       vo.hidden = true;
     } else if (dom === "camera") {
       // intercom-seam: a camera is shared as a picture, live video, or live video with talking back.
-      seg = el("div", { class: "seg", role: "group", "aria-label": "Camera" },
-        el("button", { "data-a": "view", text: "See picture", onclick: () => this._setAccess(eid, "view") }),
-        el("button", { "data-a": "watch", text: "Watch live", onclick: () => this._setAccess(eid, "watch") }),
-        el("button", { "data-a": "talk", text: "Watch and talk", onclick: () => this._setAccess(eid, "talk") }));
+      seg = el("div", { class: "seg", role: "group", "aria-label": tr("form.camera") },
+        el("button", { "data-a": "view", text: tr("form.see_picture"), onclick: () => this._setAccess(eid, "view") }),
+        el("button", { "data-a": "watch", text: tr("form.watch_live"), onclick: () => this._setAccess(eid, "watch") }),
+        el("button", { "data-a": "talk", text: tr("form.watch_and_talk"), onclick: () => this._setAccess(eid, "talk") }));
       side.appendChild(seg);
       vo.hidden = true;
     } else if (CONTROL_DOMAINS.has(dom)) {
-      seg = el("div", { class: "seg", role: "group", "aria-label": "Access" },
-        el("button", { "data-a": "view", text: "See only", onclick: () => this._setAccess(eid, "view") }),
-        el("button", { "data-a": "control", text: "Can control", onclick: () => this._setAccess(eid, "control") }));
+      seg = el("div", { class: "seg", role: "group", "aria-label": tr("form.access") },
+        el("button", { "data-a": "view", text: tr("form.see_only"), onclick: () => this._setAccess(eid, "view") }),
+        el("button", { "data-a": "control", text: tr("form.can_control"), onclick: () => this._setAccess(eid, "control") }));
       side.appendChild(seg);
       vo.hidden = true;
     }
     side.appendChild(vo);
     row.appendChild(side);
-    const note = NOTIFY_DOMAINS.has(dom) ? el("div", { class: "notify", text: "You will be notified every time this is used." })
+    const note = NOTIFY_DOMAINS.has(dom) ? el("div", { class: "notify", text: tr("form.you_will_be_notified_every_time") })
       : dom === "camera" || SPEAKER_DOMAINS.has(dom) ? el("div", { class: "notify", text: "" }) : null;   // intercom-seam: camera note; announce-seam: speaker note
     if (note) row.appendChild(note);
     const limBox = el("div", { class: "limbox", hidden: true });
@@ -4053,22 +4097,22 @@ class XeniaPanel extends HTMLElement {
       c.seg.hidden = !!f.scope || co;    // presence / summaries are see only; a co-owner controls all
       c.vo.hidden = !(f.scope || co);
     }
-    c.vo.textContent = co ? "Full control" : "See only";
+    c.vo.textContent = co ? tr("form.full_control") : tr("form.see_only");
     if (c.note) c.note.hidden = !(on && acc === "control" && !f.scope && !f.public);
     if (c.note && domainOf(eid) === "camera") {   // intercom-seam: what live and talk need
       const live = on && (acc === "watch" || acc === "talk");
-      c.note.textContent = !live ? "" : f.public || f.scope ? "This kind of share shows a picture only."
-        : acc === "talk" && !f.auth ? "Watch and talk needs sign-in with codes (below). You will be notified when someone talks."
-        : acc === "talk" ? "They can watch and hear, and talk where the camera has Home Assistant's two-way audio. You will be notified when someone talks."
-        : "They can watch live video and hear the camera. They can't talk.";
+      c.note.textContent = !live ? "" : f.public || f.scope ? tr("form.this_kind_of_share_shows_a")
+        : acc === "talk" && !f.auth ? tr("form.watch_and_talk_needs_sign_in")
+        : acc === "talk" ? tr("form.they_can_watch_hear_and_talk")
+        : tr("form.they_can_watch_live_video_and");
       c.note.hidden = !c.note.textContent;
     }
     if (c.note && SPEAKER_DOMAINS.has(domainOf(eid))) {   // announce-seam: what announcing needs
       const ann = on && acc === "announce";
-      c.note.textContent = !ann ? "" : f.public || f.scope ? "This kind of share can't speak in the house."
-        : !f.auth ? "Announcing needs sign-in with codes (below), so every message says who sent it."
-        : domainOf(eid) === "media_player" ? "They can send short spoken messages to this speaker. They can't play, pause or change the volume."
-        : "They can send short spoken messages to it.";
+      c.note.textContent = !ann ? "" : f.public || f.scope ? tr("form.this_kind_of_share_can_t")
+        : !f.auth ? tr("form.announcing_needs_sign_in_with_codes")
+        : domainOf(eid) === "media_player" ? tr("form.they_can_send_short_spoken_messages")
+        : tr("form.they_can_send_short_spoken_messages_2");
       c.note.hidden = !c.note.textContent;
     }
     // Limits: only on something they can control, and only what the device can take.
@@ -4088,7 +4132,7 @@ class XeniaPanel extends HTMLElement {
     const specs = clampSpecs(eid, this._hass.states[eid], unit);
     // A limit saved before that the device no longer offers stays visible, so it can be cleared.
     for (const [k, r] of Object.entries(this._form.clamp.get(eid) || {})) {
-      if (!specs.some((s) => s.key === k)) specs.push({ key: k, lo: Number(r[0]), hi: Number(r[1]), step: "any", label: CLAMP_LABELS[k] || k });
+      if (!specs.some((s) => s.key === k)) specs.push({ key: k, lo: Number(r[0]), hi: Number(r[1]), step: "any", label: CLAMP_LABELS()[k] || k });
     }
     return specs;
   }
@@ -4096,8 +4140,8 @@ class XeniaPanel extends HTMLElement {
   _limText(eid) {
     const f = this._form;
     const bits = Object.values(f.clamp.get(eid) || {}).map((r) => `${r[0]}–${r[1]}`);
-    if (f.auth && f.confirm.has(eid)) bits.push("code again");
-    return bits.length ? `Limits: ${bits.join(", ")}` : "Limits";
+    if (f.auth && f.confirm.has(eid)) bits.push(tr("form.code_again"));
+    return bits.length ? tr("form.limits_join", { limits: bits.join(", ") }) : tr("form.limits");
   }
 
   _toggleLim(eid) {
@@ -4116,25 +4160,25 @@ class XeniaPanel extends HTMLElement {
         if (ev.target.checked) f.confirm.add(eid); else f.confirm.delete(eid);
         for (const o of this._rows.get(eid) || []) if (o !== c) this._paintRow(eid, o); else o.limBtn.textContent = this._limText(eid);
       } });
-      confirmEl = el("label", { class: "check" }, cb, el("span", { text: "Ask for their code again on every use" }));
+      confirmEl = el("label", { class: "check" }, cb, el("span", { text: tr("form.ask_for_their_code_again_on") }));
     }
     const codeFirst = CODE_DOMAINS.has(domainOf(eid));
     if (confirmEl && codeFirst) kids.push(confirmEl);
     if (specs.length) {
-      kids.push(el("p", { class: "muted small", text: "Narrow what they can set. Anything outside is refused, and their slider stops there. The full range means no limit." }));
+      kids.push(el("p", { class: "muted small", text: tr("form.narrow_what_they_can_set_anything") }));
     }
     for (const sp of specs) {
       const cur = (f.clamp.get(eid) || {})[sp.key];
       const lo = el("input", { type: "number", step: String(sp.step), value: cur ? cur[0] : fmtNum(sp.lo),
-        "aria-label": `${sp.label}, lowest`, "data-clamp": `${sp.key}:lo` });
+        "aria-label": tr("form.label_lowest", { label: sp.label }), "data-clamp": `${sp.key}:lo` });
       const hi = el("input", { type: "number", step: String(sp.step), value: cur ? cur[1] : fmtNum(sp.hi),
-        "aria-label": `${sp.label}, highest`, "data-clamp": `${sp.key}:hi` });
+        "aria-label": tr("form.label_highest", { label: sp.label }), "data-clamp": `${sp.key}:hi` });
       const upd = () => this._setClamp(eid, sp, lo.value, hi.value, c);
       lo.addEventListener("input", upd);
       hi.addEventListener("input", upd);
       kids.push(el("div", { class: "limrow" }, el("span", { class: "limlbl", text: sp.label }), lo,
-        el("span", { class: "muted", text: "to" }), hi,
-        el("span", { class: "muted small", text: `It can do ${fmtNum(sp.lo)}–${fmtNum(sp.hi)}` })));
+        el("span", { class: "muted", text: tr("form.to_time") }), hi,
+        el("span", { class: "muted small", text: tr("form.it_can_do_number_number2", { fmt_num: fmtNum(sp.lo), fmt_num2: fmtNum(sp.hi) }) })));
     }
     if (confirmEl && !codeFirst) kids.push(confirmEl);
     return kids;
@@ -4167,9 +4211,9 @@ class XeniaPanel extends HTMLElement {
             const what = ((specs.find((s) => s.key === k) || {}).label || k).toLowerCase();
             const lo = Number(a), hi = Number(b);
             if (String(a).trim() === "" || String(b).trim() === "" || !Number.isFinite(lo) || !Number.isFinite(hi)) {
-              return { error: `${friendly(this._hass, eid)}: give the ${what} limit a lowest and a highest number.`, eid };
+              return { error: tr("form.name_give_the_what_limit_a", { name: friendly(this._hass, eid), what }), eid };
             }
-            if (lo > hi) return { error: `${friendly(this._hass, eid)}: the lowest ${what} is above the highest.`, eid };
+            if (lo > hi) return { error: tr("form.name_the_lowest_what_is_above", { name: friendly(this._hass, eid), what }), eid };
             out[k] = [lo, hi];
           }
           e.clamp = out;
@@ -4197,7 +4241,7 @@ class XeniaPanel extends HTMLElement {
     const c = [...sel.values()].filter((a) => a === "control").length;
     const live = [...sel.values()].filter((a) => a === "watch" || a === "talk").length;   // intercom-seam
     const ann = [...sel.values()].filter((a) => a === "announce").length;   // announce-seam
-    this._countEl.textContent = n ? `${plural(n, "thing", "things")} selected${c ? `, ${c} can be controlled` : live || ann ? "" : ", all see only"}${live ? `, ${live} live` : ""}${ann ? `, ${ann} can announce` : ""}.` : "Nothing selected yet.";
+    this._countEl.textContent = n ? tr("form.count_selected_c_live_ann", { n: tr("form.n_things", { n: n }), control: c ? tr("form.c_can_be_controlled", { n: c }) : live || ann ? "" : tr("form.all_see_only"), live: live ? tr("form.live_live", { live }) : "", announce: ann ? tr("form.ann_can_announce", { n: ann }) : "" }) : tr("form.nothing_selected_yet");
     if (this._aqWrap) this._aqWrap.hidden = !ann;   // announce-seam: quiet hours only matter with a speaker
   }
 
@@ -4215,8 +4259,8 @@ class XeniaPanel extends HTMLElement {
   /* -------- pick devices */
   _renderDevicePicker() {
     const f = this._form;
-    const search = el("input", { type: "search", placeholder: "Search by name, room or entity ID", value: f.search,
-      "aria-label": "Search devices", oninput: (ev) => { f.search = ev.target.value; this._filterPicker(); } });
+    const search = el("input", { type: "search", placeholder: tr("form.search_by_name_room_or_entity"), value: f.search,
+      "aria-label": tr("form.search_devices"), oninput: (ev) => { f.search = ev.target.value; this._filterPicker(); } });
     const list = el("div", { class: "picker" });
     const groups = new Map();
     const ids = new Set(Object.keys(this._hass.states));
@@ -4245,10 +4289,10 @@ class XeniaPanel extends HTMLElement {
       }
       this._pickGroups.push({ head, rows });
     }
-    if (!doms.length) list.appendChild(el("div", { class: "erow muted", text: "No devices found." }));
-    this._noMatch = el("div", { class: "erow muted", text: "Nothing matches that search.", hidden: true });
+    if (!doms.length) list.appendChild(el("div", { class: "erow muted", text: tr("form.no_devices_found") }));
+    this._noMatch = el("div", { class: "erow muted", text: tr("form.nothing_matches_that_search"), hidden: true });
     list.appendChild(this._noMatch);
-    this._whatBody.replaceChildren(el("label", { class: "field", text: "Tick what to share" }), search, list);
+    this._whatBody.replaceChildren(el("label", { class: "field", text: tr("form.tick_what_to_share") }), search, list);
     this._filterPicker();
   }
 
@@ -4282,15 +4326,15 @@ class XeniaPanel extends HTMLElement {
     const f = this._form;
     const body = this._whatBody;
     if (!this._dash && !this._dashErr) {
-      body.replaceChildren(el("div", { class: "spin", text: "Loading your dashboards…" }));
+      body.replaceChildren(el("div", { class: "spin", text: tr("form.loading_your_dashboards") }));
       await this._loadDashboards();
       if (f !== this._form || f.mode !== "dash" || body !== this._whatBody) return;
     }
     if (this._dashErr) {
-      body.replaceChildren(el("div", { class: "failure", text: `Could not read your dashboards: ${this._dashErr}` }),
+      body.replaceChildren(el("div", { class: "failure", text: tr("form.could_not_read_your_dashboards__dasherr", { error: this._dashErr }) }),
         el("div", { class: "actions" },
-          el("button", { class: "btn", text: "Try again", onclick: () => { this._dashErr = null; this._renderDashPicker(); } }),
-          el("button", { class: "btn", text: "Pick devices instead", onclick: () => this._setMode("pick") })));
+          el("button", { class: "btn", text: tr("form.try_again"), onclick: () => { this._dashErr = null; this._renderDashPicker(); } }),
+          el("button", { class: "btn", text: tr("form.pick_devices_instead"), onclick: () => this._setMode("pick") })));
       return;
     }
     const dashes = (this._dash && this._dash.dashboards) || [];
@@ -4305,34 +4349,34 @@ class XeniaPanel extends HTMLElement {
       else {
         f.mode = "pick";
         this._setMode("pick");
-        this._whatBody.prepend(el("p", { class: "muted small", text: "The dashboard view this share was made from is gone. It keeps its current layout unless you choose again." }));
+        this._whatBody.prepend(el("p", { class: "muted small", text: tr("form.the_dashboard_view_this_share_was") }));
         return;
       }
     }
     const usable = dashes.map((d, i) => [d, i]).filter(([d]) => d.views && d.views.length);
     if (!usable.length) {
-      body.replaceChildren(el("p", { class: "muted", text: "No dashboard with saved views was found. An automatically generated dashboard has no saved layout to copy." }),
-        el("button", { class: "btn", text: "Pick devices instead", onclick: () => this._setMode("pick") }));
+      body.replaceChildren(el("p", { class: "muted", text: tr("form.no_dashboard_with_saved_views_was") }),
+        el("button", { class: "btn", text: tr("form.pick_devices_instead"), onclick: () => this._setMode("pick") }));
       return;
     }
     if (f.dashIdx < 0 || !dashes[f.dashIdx] || !(dashes[f.dashIdx].views || []).length) { f.dashIdx = usable[0][1]; f.viewIdx = 0; }
-    const dSel = el("select", { id: "dash", "aria-label": "Dashboard", onchange: (ev) => {
+    const dSel = el("select", { id: "dash", "aria-label": tr("form.dashboard"), onchange: (ev) => {
       f.dashIdx = Number(ev.target.value); f.viewIdx = 0; f.layoutTouched = true; this._pickView(true); this._fillViews(vSel);
     } });
     for (const [d, i] of dashes.map((d, i) => [d, i])) {
-      const o = el("option", { value: String(i), text: d.title + (d.note === "auto" ? " (automatic, nothing to copy)" : (!(d.views || []).length ? " (empty)" : "")) });
+      const o = el("option", { value: String(i), text: d.title + (d.note === "auto" ? tr("form.automatic_nothing_to_copy") : (!(d.views || []).length ? " (empty)" : "")) });
       if (d.note === "auto" || !(d.views || []).length) o.disabled = true;
       if (i === f.dashIdx) o.selected = true;
       dSel.appendChild(o);
     }
-    const vSel = el("select", { id: "view", "aria-label": "View", onchange: (ev) => { f.viewIdx = Number(ev.target.value); f.layoutTouched = true; this._pickView(true); } });
+    const vSel = el("select", { id: "view", "aria-label": tr("form.view"), onchange: (ev) => { f.viewIdx = Number(ev.target.value); f.layoutTouched = true; this._pickView(true); } });
     this._fillViews(vSel);
     this._viewBody = el("div");
     body.replaceChildren(
       el("div", { class: "row2" },
-        el("div", null, el("label", { class: "field", for: "dash", text: "Dashboard" }), dSel),
-        el("div", null, el("label", { class: "field", for: "view", text: "View" }), vSel)),
-      el("p", { class: "muted small", text: "The share keeps this view's layout: the same cards, with only what you tick below." }),
+        el("div", null, el("label", { class: "field", for: "dash", text: tr("form.dashboard") }), dSel),
+        el("div", null, el("label", { class: "field", for: "view", text: tr("form.view") }), vSel)),
+      el("p", { class: "muted small", text: tr("form.the_share_keeps_this_view_s") }),
       this._viewBody);
     this._pickView(f.selected.size === 0);
   }
@@ -4373,22 +4417,22 @@ class XeniaPanel extends HTMLElement {
       if (!ents.length) continue;
       count++;
       const box = el("div", { class: "vcard" });
-      const title = c.title || (ents.length === 1 ? friendly(this._hass, ents[0]) : "Card");
+      const title = c.title || (ents.length === 1 ? friendly(this._hass, ents[0]) : tr("form.card"));
       box.appendChild(el("div", { class: "vh", text: title }));
       for (const eid of ents) { inView.add(eid); box.appendChild(this._entityRow(eid)); }
       kids.push(box);
     }
-    if (!count) kids.push(el("p", { class: "muted", text: "This view has no cards with devices in it. Pick another view, or pick devices instead." }));
+    if (!count) kids.push(el("p", { class: "muted", text: tr("form.this_view_has_no_cards_with") }));
     // Ticked things that are not on this view (an edited share can have them): show so they can be unticked.
     const extra = [...f.selected.keys()].filter((eid) => !inView.has(eid));
     if (extra.length) {
-      const box = el("div", { class: "vcard" }, el("div", { class: "vh", text: "Also shared, not on this view" }));
+      const box = el("div", { class: "vcard" }, el("div", { class: "vh", text: tr("form.also_shared_not_on_this_view") }));
       for (const eid of extra) box.appendChild(this._entityRow(eid));
       kids.push(box);
     }
     if (cur.view.skipped && cur.view.skipped.length) {
       const kinds = [...new Set(cur.view.skipped)].join(", ");
-      kids.push(el("p", { class: "muted small", text: `Not included: ${plural(cur.view.skipped.length, "card", "cards")} without devices (${kinds}). They can show anything, so they are never shared.` }));
+      kids.push(el("p", { class: "muted small", text: tr("form.not_included_count_without_devices_kinds", { n: tr("form.n_cards", { n: cur.view.skipped.length }), kinds }) }));
     }
     this._viewBody.replaceChildren(...kids);
     this._updateCount();
@@ -4401,12 +4445,12 @@ class XeniaPanel extends HTMLElement {
     const err = (t, focus) => { this._formErr.textContent = t; this._formErr.hidden = false; if (focus) focus.focus(); };
     this._formErr.hidden = true;
     const label = f.label.trim();
-    if (!label) return err("Give the share a name first.", this._labelIn);
-    if (!f.selected.size) return err("Tick at least one thing to share.");
+    if (!label) return err(tr("form.give_the_share_a_name_first"), this._labelIn);
+    if (!f.selected.size) return err(tr("form.tick_at_least_one_thing_to"));
     let maxN = null;
     if (String(f.maxUses).trim()) {
       maxN = Number(f.maxUses);
-      if (!Number.isInteger(maxN) || maxN < 1) return err("The open limit must be a whole number, 1 or more.", this._maxIn);
+      if (!Number.isInteger(maxN) || maxN < 1) return err(tr("form.the_open_limit_must_be_a"), this._maxIn);
     }
     const fl = this._formLimits();
     if (fl.error) return err(fl.error, fl.focus);
@@ -4416,7 +4460,7 @@ class XeniaPanel extends HTMLElement {
     if (f.auth && f.pName.trim() && !this._addFormPerson()) return;   // a typed name counts as added
     const people = f.auth ? f.people : [];
     if (f.auth && !people.length && !(f.orig && activePeople(f.orig).length)) {
-      return err("Add at least one person who can sign in, or turn off the code.", this._pNameIn);
+      return err(tr("form.add_at_least_one_person_who"), this._pNameIn);
     }
     const fe = this._formEntities();
     if (fe.error) {
@@ -4442,10 +4486,10 @@ class XeniaPanel extends HTMLElement {
     // Share level: opens on, presence / summaries, Wi-Fi.
     const opensOn = f.opensOn && !f.scope && !f.public ? { entity_id: f.opensOn.entity_id, state: f.opensOn.state.trim() } : null;
     if (opensOn) {
-      if (!opensOn.state) { f.moreOpen = true; this._syncMore(); return err("Type the state it opens on, for example on.", this._openState); }
+      if (!opensOn.state) { f.moreOpen = true; this._syncMore(); return err(tr("form.type_the_state_it_opens_on"), this._openState); }
       if (!entities.some((e) => e.access === "control")) {
         f.moreOpen = true; this._syncMore();
-        return err("Opening on an event needs something they can control. Set a device to Can control, or turn this off.", this._openCb);
+        return err(tr("form.opening_on_an_event_needs_something"), this._openCb);
       }
     }
     const fc = f.public ? { creds: [] } : this._formCreds();
@@ -4455,8 +4499,8 @@ class XeniaPanel extends HTMLElement {
     if (f.co.trim()) {
       coNow = cleanAuthority(f.co);
       f.moreOpen = true; this._syncMore();
-      if (!coNow) return err("Name the other home by its name for homes, 32 letters and digits (its Xenia panel → This home).", this._coIn);
-      if (this._info && coNow === this._info.authority) return err("That is this home. Paste the other home's name.", this._coIn);
+      if (!coNow) return err(tr("form.name_the_other_home_by_its"), this._coIn);
+      if (this._info && coNow === this._info.authority) return err(tr("form.that_is_this_home_paste_the"), this._coIn);
     }
     const coWas = f.origCo || null;
     const fa = this._formAddress();
@@ -4469,7 +4513,7 @@ class XeniaPanel extends HTMLElement {
       f.busy = on;
       if (!this._createBtn) return;
       this._createBtn.disabled = on;
-      this._createBtn.textContent = on ? (f.editId ? "Saving…" : "Creating…") : (f.editId ? "Save changes" : "Create share");
+      this._createBtn.textContent = on ? (f.editId ? tr("form.saving") : tr("form.creating")) : (f.editId ? tr("form.save_changes") : tr("form.create_share"));
     };
 
     if (f.editId) {
@@ -4514,7 +4558,7 @@ class XeniaPanel extends HTMLElement {
       }
       const changed = Object.keys(msg).length > 2;
       const coChanged = coNow !== coWas;
-      if (!changed && !people.length && !pend.size && !coChanged) return err("Nothing has changed yet.");
+      if (!changed && !people.length && !pend.size && !coChanged) return err(tr("form.nothing_has_changed_yet"));
       busy(true);
       let row = o, cutSay = "";
       try {
@@ -4556,7 +4600,7 @@ class XeniaPanel extends HTMLElement {
         busy(false);
         this._renderFormPeople();
         if (row !== o) { f.orig = row; this._putShare(row); this._renderFormPeople(); }
-        return err(`Could not save: ${errText(e)}`);
+        return err(tr("form.could_not_save_error", { error: errText(e) }));
       }
       busy(false);
       this._showDone(cutSay ? { ...row, cut_say: cutSay } : row, true);
@@ -4594,7 +4638,7 @@ class XeniaPanel extends HTMLElement {
       row = await this._ws(msg);
     } catch (e) {
       busy(false);
-      err(`Could not create the share: ${errText(e)}`);
+      err(tr("form.could_not_create_the_share_error", { error: errText(e) }));
       return;
     }
     let coErr = null;
@@ -4608,7 +4652,7 @@ class XeniaPanel extends HTMLElement {
     }
     busy(false);
     this._showDone(row, false);
-    if (coErr) this._showError(`The share was made, but the co-owner home was not set: ${coErr} Edit the share to try again.`);
+    if (coErr) this._showError(tr("form.the_share_was_made_but_the", { error: coErr }));
   }
 
   _showDone(row, edited) {
@@ -4628,83 +4672,83 @@ class XeniaPanel extends HTMLElement {
   _resultView(s, edited) {
     const n = s.entities.length;
     const c = s.entities.filter((e) => e.access === "control").length;
-    const things = plural(n, "thing", "things");
-    const ctl = c ? (c === n ? ", and control them" : `, and control ${c} of them`) : "";
+    const things = tr("form.n_things", { n: n });
+    const ctl = c ? (c === n ? tr("form.and_control_them") : tr("form.and_control_c_of_them", { n: c })) : "";
     const until = parseTime(s.until);
     const endAt = until ? fmtWhen(until) : "";
-    const ends = until ? `It ends ${endAt}${endAt.endsWith(".") ? "" : "."}` : "It stays on until you turn it off.";
+    const ends = until ? tr("form.it_ends_endat_endswith", { endAt, end_at: endAt.endsWith(".") ? "" : "." }) : tr("form.it_stays_on_until_you_turn");
     const people = activePeople(s);
-    let say = `${s.auth ? "Each person you added, once they type their code," : "Whoever has this link"} can see ${things}${ctl}, on a phone with no app or account, or as devices in another Home Assistant. ${ends}`;
-    if (s.max_uses) say += ` It can be opened ${plural(s.max_uses, "time", "times")}.`;
+    let say = tr("form.auth_can_see_things_ctl_on", { auth: s.auth ? tr("form.each_person_you_added_once_they") : tr("form.whoever_has_this_link"), things, control: ctl, ends });
+    if (s.max_uses) say += tr("form.it_can_be_opened_count", { n: tr("form.n_times", { n: s.max_uses }) });
     const hm = s.home;
-    if (hm && hm.co_owner) say = `Only the co-owner home ${hm.co_owner} can use this link, with full control of ${things} and no end. Paste the link into that home's Xenia, under Received. ${CO_SAY}`;
+    if (hm && hm.co_owner) say = tr("form.only_the_co_owner_home_co_owner", { co_owner: hm.co_owner, things, co_owner_say: CO_SAY() });
     const box = el("div", { class: "card result" });
-    box.appendChild(el("p", { class: "ok", text: edited ? `“${s.label}” is saved` : `“${s.label}” is ready` }));
-    if (edited) box.appendChild(el("p", { class: "muted small", text: SAME_LINK }));
+    box.appendChild(el("p", { class: "ok", text: edited ? tr("form.label_is_saved", { label: s.label }) : tr("form.label_is_ready", { label: s.label }) }));
+    if (edited) box.appendChild(el("p", { class: "muted small", text: SAME_LINK() }));
     // More than a share holds: the server kept the first ones and says so.
     if (s.cut_say) box.appendChild(el("div", { class: "warnline", style: "color:var(--p-warn)" }, icon("warn"), el("span", { text: s.cut_say })));
     if (s.link) {
       if ((s.address || {}).mode !== "internal" && (s.address || {}).mode !== "custom") box.appendChild(this._reachNote());
-      box.appendChild(el("p", { class: "muted small", text: `${LINK_SAY} ${s.auth
-        ? "Each person also needs their own code, shown below."
-        : "Anyone with the link can use it, so send it only to the people it is for."}` }));
+      box.appendChild(el("p", { class: "muted small", text: `${LINK_SAY()} ${s.auth
+        ? tr("form.each_person_also_needs_their_own")
+        : tr("form.anyone_with_the_link_can_use")}` }));
       box.appendChild(el("div", { class: "link", text: s.link }));
       const acts = el("div", { class: "actions" },
-        el("button", { class: "btn primary", text: "Copy link", onclick: () => this._copy(s.link) }),
-        el("button", { class: "btn", text: "Show QR", onclick: () => this._showQr(s) }));
-      if (navigator.share) acts.appendChild(el("button", { class: "btn", text: "Share…", onclick: () => this._nativeShare(s) }));
+        el("button", { class: "btn primary", text: tr("form.copy_link"), onclick: () => this._copy(s.link) }),
+        el("button", { class: "btn", text: tr("form.show_qr"), onclick: () => this._showQr(s) }));
+      if (navigator.share) acts.appendChild(el("button", { class: "btn", text: tr("form.share"), onclick: () => this._nativeShare(s) }));
       box.appendChild(acts);
     } else {
       box.appendChild(el("div", { class: "warnline" }, icon("warn"),
-        el("span", { text: (s.address && s.address.say) || "Home Assistant has no address to put in the link. Set one in Settings > System > Network, then copy the link from Shared by me." })));
+        el("span", { text: (s.address && s.address.say) || tr("form.home_assistant_has_no_address_to") })));
     }
     if (s.auth && people.length) {
       const ul = el("ul", { class: "plist" });
       for (const p of people) {
         ul.appendChild(el("li", null, el("div", { class: "who" }, el("b", { text: p.name }),
-          el("span", { class: "muted small" }, "Code ", el("span", { class: "code", text: p.code || "" })))));
+          el("span", { class: "muted small" }, tr("form.code"), el("span", { class: "code", text: p.code || "" })))));
       }
-      box.append(el("label", { class: "field", text: "People and their codes" }), ul,
-        el("p", { class: "muted small", text: PEOPLE_SAY }));
+      box.append(el("label", { class: "field", text: tr("form.people_and_their_codes") }), ul,
+        el("p", { class: "muted small", text: PEOPLE_SAY() }));
     }
     box.appendChild(el("p", { class: "say", text: say }));
     box.appendChild(el("div", { class: "actions" },
-      edited ? null : el("button", { class: "btn", text: "Make another share", onclick: () => this._resetForm() }),
-      el("button", { class: "btn", text: "See all shares", onclick: () => this._resetForm("shared") })));
+      edited ? null : el("button", { class: "btn", text: tr("form.make_another_share"), onclick: () => this._resetForm() }),
+      el("button", { class: "btn", text: tr("form.see_all_shares"), onclick: () => this._resetForm("shared") })));
     return box;
   }
 
   /* ============================================================== Received */
   _buildReceived() {
     const area = this._areas.received;
-    this._recvSpin = el("div", { class: "spin", text: "Loading…" });
+    this._recvSpin = el("div", { class: "spin", text: tr("received.loading") });
     this._recvErrEl = el("div", { class: "failure", role: "alert", hidden: true });
     this._recvEmpty = el("div", { class: "card muted", hidden: true,
-      text: "Nothing received yet. When someone sends you a Xenia link, paste it below. What they shared shows up here, live." });
+      text: tr("received.nothing_received_yet_when_someone_sends") });
     this._recvList = el("div");
 
     this._linkIn = el("input", { type: "url", id: "plink", placeholder: "https://…/scifx-share/…#k=…", autocomplete: "off", spellcheck: false });
-    this._nameIn = el("input", { type: "text", id: "pname", maxlength: "80", placeholder: "Mom's house" });
-    this._codeIn = el("input", { type: "password", id: "pcode", maxlength: "32", autocomplete: "off", spellcheck: false, placeholder: "Only if the share asks for one" });
-    this._connectBtn = el("button", { class: "btn primary", text: "Connect", onclick: () => this._connect() });
+    this._nameIn = el("input", { type: "text", id: "pname", maxlength: "80", placeholder: tr("received.mom_s_house") });
+    this._codeIn = el("input", { type: "password", id: "pcode", maxlength: "32", autocomplete: "off", spellcheck: false, placeholder: tr("received.only_if_the_share_asks_for") });
+    this._connectBtn = el("button", { class: "btn primary", text: tr("received.connect"), onclick: () => this._connect() });
     this._connectMsg = el("div", { role: "status" });
     const form = this._recvForm = el("div", { class: "card" },
-      el("h2", { class: "sect", text: "Connect a share" }),
-      el("p", { class: "muted small", text: "Someone sent you a Xenia link? Paste it here. What they shared shows up on this tab, live, and as devices in this Home Assistant that you can use in automations." }),
-      el("label", { class: "field", for: "plink", text: "Share link" }), this._linkIn,
-      el("label", { class: "field", for: "pname", text: "Name for it (optional)" }), this._nameIn,
-      el("label", { class: "field", for: "pcode", text: "Code (optional)" }), this._codeIn,
+      el("h2", { class: "sect", text: tr("received.connect_a_share") }),
+      el("p", { class: "muted small", text: tr("received.someone_sent_you_a_xenia_link") }),
+      el("label", { class: "field", for: "plink", text: tr("received.share_link") }), this._linkIn,
+      el("label", { class: "field", for: "pname", text: tr("received.name_for_it_optional") }), this._nameIn,
+      el("label", { class: "field", for: "pcode", text: tr("received.code_optional") }), this._codeIn,
       el("div", { class: "footer" }, this._connectBtn), this._connectMsg);
     for (const inp of [this._linkIn, this._nameIn, this._codeIn]) {
       inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") this._connect(); });
     }
-    this._dashBtn = el("button", { class: "btn", text: "Add a dashboard for it", onclick: () => this._addRecvDash() });
+    this._dashBtn = el("button", { class: "btn", text: tr("received.add_a_dashboard_for_it"), onclick: () => this._addRecvDash() });
     this._dashMsg = el("div", { role: "status", class: "small" });
     const dash = this._recvDashCard = el("div", { class: "card", hidden: true },
-      el("h2", { class: "sect", text: "A dashboard for what you receive" }),
-      el("p", { class: "muted small", text: "Adds “Shared with me” to the sidebar: one page per connected home, laid out the way that home laid it out, with this Home Assistant’s own cards. It updates by itself when they change their dashboard." }),
+      el("h2", { class: "sect", text: tr("received.a_dashboard_for_what_you_receive") }),
+      el("p", { class: "muted small", text: tr("received.adds_shared_with_me_to_the") }),
       el("div", { class: "footer" }, this._dashBtn), this._dashMsg);
-    area.replaceChildren(el("h2", { class: "sect", text: "Shared with this home" }),
+    area.replaceChildren(el("h2", { class: "sect", text: tr("received.shared_with_this_home") }),
       this._recvSpin, this._recvErrEl, this._recvEmpty, this._recvList, dash, form);
   }
 
@@ -4718,16 +4762,16 @@ class XeniaPanel extends HTMLElement {
     try {
       const all = await this._ws({ type: "lovelace/dashboards/list" });
       if (!(all || []).some((d) => d.url_path === path)) {
-        await this._ws({ type: "lovelace/dashboards/create", url_path: path, title: "Shared with me",
+        await this._ws({ type: "lovelace/dashboards/create", url_path: path, title: tr("received.shared_with_me"),
           icon: "mdi:home-group", show_in_sidebar: true, require_admin: false, mode: "storage" });
         await this._ws({ type: "lovelace/config/save", url_path: path,
           config: { strategy: { type: "custom:xenia-received" } } });
-        setText(this._dashMsg, "Added. It is in the sidebar as “Shared with me”.");
+        setText(this._dashMsg, tr("received.added_it_is_in_the_sidebar"));
       } else {
-        setText(this._dashMsg, "It is already there, in the sidebar as “Shared with me”.");
+        setText(this._dashMsg, tr("received.it_is_already_there_in_the"));
       }
     } catch (e) {
-      setText(this._dashMsg, this._fail("Could not add it", e));
+      setText(this._dashMsg, this._fail(tr("received.could_not_add_it"), e));
     } finally {
       this._dashBusy = false;
       this._dashBtn.disabled = false;
@@ -4756,7 +4800,7 @@ class XeniaPanel extends HTMLElement {
         this._recv = (res && res.links) || [];
         this._recvErr = null;
       } catch (e) {
-        this._recvErr = this._fail(RECV_FAIL, e);
+        this._recvErr = this._fail(RECV_FAIL(), e);
       }
       this._renderReceived();
     })();
@@ -4805,10 +4849,10 @@ class XeniaPanel extends HTMLElement {
     b.cards = el("div", { class: "rcards" });
     b.disc = el("div", { class: "actions" });
     b.hist = el("div", { class: "rhist", hidden: true });
-    b.histBtn = el("button", { class: "btn", text: "History", "aria-expanded": "false", onclick: () => this._toggleHistory(b) });
+    b.histBtn = el("button", { class: "btn", text: tr("received.history"), "aria-expanded": "false", onclick: () => this._toggleHistory(b) });
     // Two owners: what both homes did with the device, read from the home that hosts it.
     b.coBox = el("div", { class: "ledger", hidden: true });
-    b.coBtn = el("button", { class: "btn", text: "Activity", "aria-expanded": "false", onclick: () => this._toggleCoLedger(b) });
+    b.coBtn = el("button", { class: "btn", text: tr("received.activity"), "aria-expanded": "false", onclick: () => this._toggleCoLedger(b) });
     b.root = el("div", { class: "card links", "data-link": id },
       el("div", { class: "lrow" }, el("div", { class: "txt" }, b.title, b.sub), b.pill),
       b.say, b.signed, b.cards, b.hist, b.coBox, el("div", { class: "actions" }, b.histBtn, b.coBtn), b.disc);
@@ -4819,16 +4863,16 @@ class XeniaPanel extends HTMLElement {
   _paintRecv(b, l) {
     b.link = l;
     if (b.disc && !b.pending && b.discStatus !== l.status) this._paintDisc(b);
-    const title = l.title || l.label || l.home || "Shared home";
+    const title = l.title || l.label || l.home || tr("received.shared_home");
     setText(b.title, title);
     const sub = [];
-    if (l.home && l.home !== title) sub.push(`From ${l.home}`);
+    if (l.home && l.home !== title) sub.push(tr("received.from_home", { home: l.home }));
     if (l.label && l.label !== title) sub.push(`“${l.label}”`);
     const cards = l.view ? viewCards(l.view) : (l.cards || []);
     const ids = l.entity_ids || cardEntityIds(cards);
-    sub.push(plural(ids.length, "shared thing", "shared things"));
+    sub.push(tr("received.n_shared_things", { n: ids.length }));
     setText(b.sub, sub.join(" · "));
-    const [pt, pc] = RECV_STATUS[l.status] || [l.status ? String(l.status).replace(/_/g, " ") : "Not connected", "warn"];
+    const [pt, pc] = RECV_STATUS()[l.status] || [l.status ? String(l.status).replace(/_/g, " ") : tr("received.not_connected"), "warn"];
     setText(b.pill, pt.charAt(0).toUpperCase() + pt.slice(1));
     const cls = "pill " + pc;
     if (b.pill.className !== cls) b.pill.className = cls;
@@ -4836,7 +4880,7 @@ class XeniaPanel extends HTMLElement {
     const say = l.say && String(l.say).replace(/\.$/, "").toLowerCase() !== pt.toLowerCase() ? l.say : "";
     setText(b.say, say);
     b.say.hidden = !say;
-    const signed = l.signed_in_as ? `Signed in as ${l.signed_in_as}` : (l.auth ? "This share asks for a code. Not signed in." : "");
+    const signed = l.signed_in_as ? tr("received.signed_in_as_signed_in_as", { signed_in_as: l.signed_in_as }) : (l.auth ? tr("received.this_share_asks_for_a_code") : "");
     setText(b.signed, signed);
     b.signed.hidden = !signed;
     // A co-owned link reads the shared activity. Xenia versions whose received rows do
@@ -4850,23 +4894,23 @@ class XeniaPanel extends HTMLElement {
     const open = b.coBox.hidden;
     b.coBox.hidden = !open;
     b.coBtn.setAttribute("aria-expanded", String(open));
-    b.coBtn.textContent = open ? "Hide activity" : "Activity";
+    b.coBtn.textContent = open ? tr("received.hide_activity") : tr("received.activity");
     if (!open) return;
-    b.coBox.replaceChildren(el("div", { class: "spin", text: "Asking the other home…" }));
+    b.coBox.replaceChildren(el("div", { class: "spin", text: tr("received.asking_the_other_home") }));
     let res;
     try {
       res = await this._ws({ type: "xenia/co_ledger", link_id: b.link.link_id, limit: 50 });
     } catch (e) {
       const say = e && e.code === "co_owner_only"
-        ? "Activity is shared with a co-owner home only. This link is not co-owned."
-        : this._fail("Could not load the other home's activity", e);
+        ? tr("received.activity_is_shared_with_a_co")
+        : this._fail(tr("received.could_not_load_the_other_home"), e);
       b.coBox.replaceChildren(el("p", { class: "small muted", text: say }));
       if (e && e.code === "co_owner_only") b.coNo = true;
       return;
     }
     const rows = (res && res.rows) || [];
-    const kids = [el("p", { class: "muted small", text: "Both homes' use of these devices, as the home that has them recorded it." })];
-    if (!rows.length) kids.push(el("div", { class: "muted", text: "No activity yet." }));
+    const kids = [el("p", { class: "muted small", text: tr("received.both_homes_use_of_these_devices") })];
+    if (!rows.length) kids.push(el("div", { class: "muted", text: tr("received.no_activity_yet") }));
     const ul = el("ul");
     for (const r of rows) {
       const [say, bad] = this._sayRow(r, null);
@@ -4899,7 +4943,7 @@ class XeniaPanel extends HTMLElement {
       const box = el("div", { class: "vcard" });
       for (const eid of eids) {
         const st = this._hass.states[eid];
-        const span = el("span", { class: "st", text: st ? stateText(st) : "Not here yet" });
+        const span = el("span", { class: "st", text: st ? stateText(st) : tr("received.not_here_yet") });
         spans.push([eid, span]);
         box.appendChild(el("div", { class: "erow" },
           el("span", { class: "txt" }, el("span", { class: "nm", text: friendly(this._hass, eid) })), span));
@@ -4925,7 +4969,7 @@ class XeniaPanel extends HTMLElement {
     } else if (ids.length) {
       kids.push(el("div", { class: "rcard full" }, listOf(ids)));
     }
-    if (!kids.length) kids.push(el("p", { class: "muted small rcard full", text: "Nothing to show yet." }));
+    if (!kids.length) kids.push(el("p", { class: "muted small rcard full", text: tr("received.nothing_to_show_yet") }));
     b.cardEls = cardEls;
     b.spans = spans;
     b.cards.replaceChildren(...kids);
@@ -4936,19 +4980,19 @@ class XeniaPanel extends HTMLElement {
     const open = b.hist.hidden;
     b.hist.hidden = !open;
     b.histBtn.setAttribute("aria-expanded", String(open));
-    b.histBtn.textContent = open ? "Hide history" : "History";
+    b.histBtn.textContent = open ? tr("received.hide_history") : tr("received.history");
     if (!open) return;
-    b.hist.replaceChildren(el("div", { class: "spin", text: "Asking the other home…" }));
+    b.hist.replaceChildren(el("div", { class: "spin", text: tr("received.asking_the_other_home") }));
     let res;
     try {
       res = await this._ws({ type: "xenia/history", link_id: b.link.link_id });
     } catch (e) {
-      b.hist.replaceChildren(el("p", { class: "small", text: this._fail("Could not load the history", e) }));
+      b.hist.replaceChildren(el("p", { class: "small", text: this._fail(tr("received.could_not_load_the_history"), e) }));
       return;
     }
-    const when = (t) => new Date(t * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-    const kids = [el("p", { class: "muted small", text: `${when(res.from)} to ${when(res.to)}` +
-      (res.cut ? ". Shortened to the most one look can show; their share may allow more." : ".") })];
+    const when = (t) => new Date(t * 1000).toLocaleString(I18N.locale, { dateStyle: "medium", timeStyle: "short" });
+    const kids = [el("p", { class: "muted small", text: tr("received.when_to_when2", { when: when(res.from), when2: when(res.to) }) +
+      (res.cut ? tr("received.shortened_to_the_most_one_look") : ".") })];
     for (const ser of res.series || []) {
       const pts = (ser.points || []).filter((p) => p.t);
       const name = friendly(this._hass, ser.entity_id);
@@ -4957,14 +5001,14 @@ class XeniaPanel extends HTMLElement {
       if (pts.length && nums.length === pts.length && nums.length > 1) {
         box.appendChild(spark(pts.map((p) => [p.t, Number(p.s)]), res.from, res.to));
         const lo = Math.min(...nums), hi = Math.max(...nums);
-        box.appendChild(el("div", { class: "muted small", text: `Low ${lo} · High ${hi} · Now ${nums[nums.length - 1]}` }));
+        box.appendChild(el("div", { class: "muted small", text: tr("received.low_lo_high_hi_now_nums", { lo, hi, now: nums[nums.length - 1] }) }));
       } else if (pts.length) {
         const list = el("ul", { class: "hlist" });
         for (const p of pts.slice(-12).reverse()) list.appendChild(el("li", { class: "small", text: `${when(p.t)}: ${String(p.s).replace(/_/g, " ")}` }));
-        if (pts.length > 12) list.appendChild(el("li", { class: "muted small", text: `${pts.length - 12} earlier changes` }));
+        if (pts.length > 12) list.appendChild(el("li", { class: "muted small", text: tr("received.length_earlier_changes", { n: pts.length - 12 }) }));
         box.appendChild(list);
       } else {
-        box.appendChild(el("div", { class: "muted small", text: "Nothing recorded in this period." }));
+        box.appendChild(el("div", { class: "muted small", text: tr("received.nothing_recorded_in_this_period") }));
       }
       kids.push(box);
     }
@@ -4976,21 +5020,21 @@ class XeniaPanel extends HTMLElement {
       const ended = b.link && ["revoked", "expired", "used_up", "invalid", "signed_out", "offline", "new_link"].includes(b.link.status);
       b.discStatus = b.link ? b.link.status : null;
       b.disc.replaceChildren(
-        ended ? el("button", { class: "btn", text: "Try again", title: "If the other home brought the share back, this connects again now. It also tries by itself, less and less often.",
+        ended ? el("button", { class: "btn", text: tr("received.try_again"), title: tr("received.if_the_other_home_brought_the"),
           onclick: async (ev) => {
             ev.currentTarget.disabled = true;
-            try { await this._ws({ type: "xenia/link_retry", link_id: b.link.link_id }); this._toast("Trying again"); } catch (e) { this._showError(e, "Could not try again"); }
+            try { await this._ws({ type: "xenia/link_retry", link_id: b.link.link_id }); this._toast(tr("received.trying_again")); } catch (e) { this._showError(e, tr("received.could_not_try_again")); }
             setTimeout(() => this._loadReceived(), 3000);
           } }) : "",
-        el("button", { class: "btn danger", text: "Disconnect",
+        el("button", { class: "btn danger", text: tr("received.disconnect"),
           onclick: () => { b.pending = true; this._paintDisc(b); if (b.keep) b.keep.focus(); } }));
       b.keep = null;
       return;
     }
-    const yes = el("button", { class: "btn danger solid", text: "Disconnect", onclick: () => this._disconnect(b, yes) });
-    b.keep = el("button", { class: "btn", text: "Keep", onclick: () => { b.pending = false; this._paintDisc(b); } });
+    const yes = el("button", { class: "btn danger solid", text: tr("received.disconnect"), onclick: () => this._disconnect(b, yes) });
+    b.keep = el("button", { class: "btn", text: tr("received.keep"), onclick: () => { b.pending = false; this._paintDisc(b); } });
     b.disc.replaceChildren(el("div", { class: "confirm" },
-      el("span", { class: "small", text: "Disconnect? What they shared, and its devices, are removed from this home." }), b.keep, yes));
+      el("span", { class: "small", text: tr("received.disconnect_what_they_shared_and_its") }), b.keep, yes));
   }
 
   async _disconnect(b, yes) {
@@ -4998,16 +5042,16 @@ class XeniaPanel extends HTMLElement {
     b.busy = true;
     yes.disabled = true;
     if (b.keep) b.keep.disabled = true;
-    yes.textContent = "Disconnecting…";
+    yes.textContent = tr("received.disconnecting");
     try {
       await this._ws({ type: "xenia/disconnect", link_id: b.link.link_id });
-      this._toast("Disconnected");
+      this._toast(tr("received.disconnected"));
       this._recv = (this._recv || []).filter((l) => String(l.link_id) !== b.id);
       this._renderReceived();
     } catch (e) {
       b.pending = false;
       this._paintDisc(b);
-      this._showError(e, "Could not disconnect");
+      this._showError(e, tr("received.could_not_disconnect"));
     }
     b.busy = false;
     this._loadReceived();
@@ -5019,17 +5063,17 @@ class XeniaPanel extends HTMLElement {
     const name = this._nameIn.value.trim();
     const code = this._codeIn.value.trim();
     const show = (text, ok) => { this._connectMsg.className = ok ? "success" : "failure"; this._connectMsg.textContent = text; };
-    if (!link) { show("Paste the link first.", false); this._linkIn.focus(); return; }
+    if (!link) { show(tr("received.paste_the_link_first"), false); this._linkIn.focus(); return; }
     this._connecting = true;
     this._connectBtn.disabled = true;
-    this._connectBtn.textContent = "Connecting…";
+    this._connectBtn.textContent = tr("received.connecting");
     this._connectMsg.textContent = "";
     try {
       const msg = { type: "xenia/connect", link };
       if (name) msg.name = name;
       if (code) msg.code = code;
       const res = await this._ws(msg);
-      show(`Connected${res && res.title ? ` to “${res.title}”` : ""}. It shows up above, live. To see it on a dashboard, use “Add a dashboard for it” above.`, true);
+      show(tr("received.connected_res_it_shows_up_above", { title: res && res.title ? tr("received.to_title", { title: res.title }) : "" }), true);
       this._linkIn.value = "";
       this._nameIn.value = "";
       this._codeIn.value = "";
@@ -5040,19 +5084,19 @@ class XeniaPanel extends HTMLElement {
     } catch (e) {
       const c = e && e.code;
       if (c === "need_code") {
-        show(NEED_CODE, false);
+        show(NEED_CODE(), false);
         this._codeIn.focus();
       } else if (c === "bad_code") {
         show(errText(e), false);
         this._codeIn.focus();
         this._codeIn.select();
       } else {
-        show(e && typeof e.code === "string" ? errText(e) : this._fail("Could not connect", e), false);
+        show(e && typeof e.code === "string" ? errText(e) : this._fail(tr("received.could_not_connect"), e), false);
       }
     } finally {
       this._connecting = false;
       this._connectBtn.disabled = false;
-      this._connectBtn.textContent = "Connect";
+      this._connectBtn.textContent = tr("received.connect");
     }
   }
 }

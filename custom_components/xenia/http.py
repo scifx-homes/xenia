@@ -61,6 +61,7 @@ from . import controls as C
 from . import proof as PF
 import time
 
+from . import i18n as I18N
 from .const import DOMAIN, EVENT_ACCESS, HEARTBEAT_S
 from .store import ShareStore
 
@@ -531,6 +532,8 @@ class PageView(_Base):
         # and asks the API with the secret from its own #fragment.
         hass: HomeAssistant = request.app["hass"]
         html = await hass.async_add_executor_job(_read, os.path.join(HERE, "www", "share.html"))
+        # the words, in the browser's language (English for any key it lacks): i18n.py
+        html = await hass.async_add_executor_job(I18N.page, html, request.headers.get("Accept-Language"))
         # intercom-seam: the page opens no WebSocket (talking back is WebRTC, set up through
         # the same judged POSTs), so default-src 'self' covers every request it makes.
         # push-seam: the service worker (/xenia-push/sw.js) and the home-screen manifest are
@@ -1312,8 +1315,11 @@ class CredentialView(_Base):
             return self._refuse(G.Refused("no_credential", 404), request)
         st.log("credential", share.id, kind=c["kind"], who=person.name if person else None, pid=person.id if person else None, src=self._who(request))
         text = G.wifi_qr_text(c)
+        # Importing PyQRCode reads it from disk and drawing the code is pure Python:
+        # both run in the executor, never on Home Assistant's event loop.
+        qr_svg = await hass.async_add_executor_job(_qr_svg, text)
         return _reply(request, {"ok": True, **G.credential_public(c), "secret": c.get("secret") or "",
-                                "join": text, "qr_svg": _qr_svg(text)})
+                                "join": text, "qr_svg": qr_svg})
 
 
 def _qr_svg(text: str) -> Optional[str]:

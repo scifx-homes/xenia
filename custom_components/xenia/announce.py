@@ -183,6 +183,8 @@ def in_quiet(q: Any, t: float, zone: Optional[str] = None) -> bool:
         return False
     from datetime import datetime as _dt, timezone as _tz
     try:
+        # `zone` is always hass.config.time_zone, which Home Assistant loaded in the executor at
+        # start: ZoneInfo hands back its cached copy and reads nothing from disk here.
         from zoneinfo import ZoneInfo
         z = ZoneInfo(zone) if zone else _tz.utc
     except Exception:  # noqa: BLE001 - an unknown zone: judge in UTC rather than not at all

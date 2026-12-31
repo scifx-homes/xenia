@@ -10,6 +10,7 @@
 'use strict';
 
 (() => {
+  const tr = window.XeniaI18n.t;   // the words, in the reader's language (i18n.js)
   const SENSITIVE = new Set(['lock', 'cover', 'alarm_control_panel', 'valve']);
   const SWITCHY = new Set(['light', 'switch', 'input_boolean', 'fan', 'siren', 'media_player']);
   const NS = 'http://www.w3.org/2000/svg';
@@ -183,7 +184,7 @@
     const t = String(s).replace(/_/g, ' ');
     return t.charAt(0).toUpperCase() + t.slice(1);
   };
-  const onOff = (s) => (s === 'on' ? 'On' : s === 'off' ? 'Off' : cap(s));
+  const onOff = (s) => (s === 'on' ? tr("page.on") : s === 'off' ? tr("page.off") : cap(s));
 
   function fmtNum(v) {
     const n = Number(v);
@@ -197,58 +198,58 @@
     return unit === '%' ? n + '%' : n + ' ' + unit;
   }
 
-  const HVAC = { off: 'Off', heat: 'Heat', cool: 'Cool', heat_cool: 'Heat / cool', auto: 'Auto', dry: 'Dry', fan_only: 'Fan' };
-  const HVAC_ACTION = { heating: 'Heating', cooling: 'Cooling', idle: 'Idle', off: 'Off', drying: 'Drying', fan: 'Fan', preheating: 'Warming up' };
+  const HVAC = { off: tr("page.off"), heat: tr("page.heat"), cool: tr("page.cool"), heat_cool: tr("page.heat_cool"), auto: tr("page.auto"), dry: tr("page.dry"), fan_only: tr("page.fan") };
+  const HVAC_ACTION = { heating: tr("page.heating"), cooling: tr("page.cooling"), idle: tr("page.idle"), off: tr("page.off"), drying: tr("page.drying"), fan: tr("page.fan"), preheating: tr("page.warming_up") };
   const ALARM = {
-    disarmed: 'Disarmed', armed_home: 'Armed · home', armed_away: 'Armed · away', armed_night: 'Armed · night',
-    armed_vacation: 'Armed · vacation', armed_custom_bypass: 'Armed', triggered: 'Alarm!', arming: 'Arming…',
-    pending: 'Pending…', disarming: 'Disarming…',
+    disarmed: tr("page.disarmed"), armed_home: tr("page.armed_home"), armed_away: tr("page.armed_away"), armed_night: tr("page.armed_night"),
+    armed_vacation: tr("page.armed_vacation"), armed_custom_bypass: tr("page.armed"), triggered: tr("page.alarm"), arming: tr("page.arming"),
+    pending: tr("page.pending"), disarming: tr("page.disarming"),
   };
 
   function binaryWord(dc, on) {
-    if (['door', 'window', 'opening', 'garage_door'].includes(dc)) return on ? 'Open' : 'Closed';
-    if (['motion', 'occupancy', 'presence'].includes(dc)) return on ? 'Detected' : 'Clear';
-    if (dc === 'moisture') return on ? 'Wet' : 'Dry';
-    if (['smoke', 'gas', 'co', 'carbon_monoxide', 'safety'].includes(dc)) return on ? 'Alarm' : 'Clear';
-    if (dc === 'lock') return on ? 'Unlocked' : 'Locked';
-    if (dc === 'battery') return on ? 'Low' : 'Normal';
-    if (dc === 'problem') return on ? 'Problem' : 'OK';
-    if (dc === 'connectivity') return on ? 'Connected' : 'Disconnected';
-    return on ? 'On' : 'Off';
+    if (['door', 'window', 'opening', 'garage_door'].includes(dc)) return on ? tr("page.open") : tr("page.closed");
+    if (['motion', 'occupancy', 'presence'].includes(dc)) return on ? tr("page.detected") : tr("page.clear");
+    if (dc === 'moisture') return on ? tr("page.wet") : tr("page.dry");
+    if (['smoke', 'gas', 'co', 'carbon_monoxide', 'safety'].includes(dc)) return on ? tr("page.alarm_2") : tr("page.clear");
+    if (dc === 'lock') return on ? tr("page.unlocked") : tr("page.locked");
+    if (dc === 'battery') return on ? tr("page.low") : tr("page.normal");
+    if (dc === 'problem') return on ? tr("page.problem") : 'OK';
+    if (dc === 'connectivity') return on ? tr("page.connected") : tr("page.disconnected");
+    return on ? tr("page.on") : tr("page.off");
   }
 
   // An event (a doorbell press): its state is when it last happened.
   function eventText(s, a) {
     const t = Date.parse(s);
-    if (Number.isNaN(t)) return 'Not yet';
+    if (Number.isNaN(t)) return tr("page.not_yet");
     const d = new Date(t);
     const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const today = d.toDateString() === new Date().toDateString();
     const when = today ? time : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`;
-    const verb = a.device_class === 'doorbell' ? 'Rang' : a.device_class === 'button' ? 'Pressed' : 'Last';
-    return `${verb} ${today ? 'at ' : ''}${when}`;
+    const verb = a.device_class === 'doorbell' ? tr("page.rang") : a.device_class === 'button' ? tr("page.pressed") : tr("page.last");
+    return tr("page.verb_today_when", { verb, today: today ? 'at ' : '', when });
   }
 
   function humanState(e) {
     const s = e.state, a = e.attributes || {};
-    if (s === 'unavailable') return 'Unavailable';
+    if (s === 'unavailable') return tr("page.unavailable");
     if (e.domain === 'event') return eventText(s, a);
-    if (s === 'unknown') return 'Unknown';
+    if (s === 'unknown') return tr("page.unknown");
     switch (e.domain) {
       case 'light':
-        if (s === 'on' && a.brightness != null) return `On · ${Math.max(1, Math.round(a.brightness / 2.55))}%`;
+        if (s === 'on' && a.brightness != null) return tr("page.on_max", { max: Math.max(1, Math.round(a.brightness / 2.55)) });
         return onOff(s);
       case 'fan':
-        if (s === 'on' && a.percentage != null) return `On · ${Math.round(a.percentage)}%`;
+        if (s === 'on' && a.percentage != null) return tr("page.on_round", { percent: Math.round(a.percentage) });
         return onOff(s);
       case 'switch': case 'input_boolean': case 'siren': case 'automation': return onOff(s);
       case 'lock':
-        return ({ locked: 'Locked', unlocked: 'Unlocked', locking: 'Locking…', unlocking: 'Unlocking…',
-          jammed: 'Jammed', open: 'Open', opening: 'Opening…' })[s] || cap(s);
+        return ({ locked: tr("page.locked"), unlocked: tr("page.unlocked"), locking: tr("page.locking"), unlocking: tr("page.unlocking"),
+          jammed: tr("page.jammed"), open: tr("page.open"), opening: tr("page.opening") })[s] || cap(s);
       case 'cover': case 'valve': {
-        const w = ({ open: 'Open', closed: 'Closed', opening: 'Opening…', closing: 'Closing…' })[s] || cap(s);
+        const w = ({ open: tr("page.open"), closed: tr("page.closed"), opening: tr("page.opening"), closing: tr("page.closing") })[s] || cap(s);
         const p = a.current_position;
-        return s === 'open' && p != null && p > 0 && p < 100 ? `Open · ${p}%` : w;
+        return s === 'open' && p != null && p > 0 && p < 100 ? tr("page.open_p", { percent: p }) : w;
       }
       case 'binary_sensor':
         if (s !== 'on' && s !== 'off') return cap(s);
@@ -268,13 +269,13 @@
       }
       case 'water_heater': return cap(s);
       case 'person': case 'device_tracker':
-        return s === 'home' ? 'Home' : s === 'not_home' ? 'Away' : cap(s);
-      case 'scene': return 'Scene';
-      case 'script': return s === 'on' ? 'Running' : 'Ready';
-      case 'button': case 'input_button': return 'Button';
+        return s === 'home' ? tr("page.home") : s === 'not_home' ? tr("page.away") : cap(s);
+      case 'scene': return tr("page.scene");
+      case 'script': return s === 'on' ? tr("page.running") : tr("page.ready");
+      case 'button': case 'input_button': return tr("page.button");
       case 'media_player': {
-        const w = ({ playing: 'Playing', paused: 'Paused', idle: 'Idle', off: 'Off', on: 'On',
-          standby: 'Standby', buffering: 'Buffering…' })[s] || cap(s);
+        const w = ({ playing: tr("page.playing"), paused: tr("page.paused"), idle: tr("page.idle"), off: tr("page.off"), on: tr("page.on"),
+          standby: tr("page.standby"), buffering: tr("page.buffering") })[s] || cap(s);
         return a.media_title && (s === 'playing' || s === 'paused') ? `${w} · ${a.media_title}` : w;
       }
       case 'alarm_control_panel': return ALARM[s] || cap(s);
@@ -316,33 +317,33 @@
     const t = Date.parse(iso || '');
     if (Number.isNaN(t)) return '';
     const sec = (Date.now() - t) / 1000;
-    if (sec < 45) return 'updated just now';
+    if (sec < 45) return tr("page.updated_just_now");
     const m = Math.round(sec / 60);
-    if (m < 60) return `updated ${m} min ago`;
+    if (m < 60) return tr("page.updated_m_min_ago", { m: m });
     const hr = Math.floor(m / 60);
-    if (hr < 24) return `updated ${hr} h ago`;
+    if (hr < 24) return tr("page.updated_hr_h_ago", { h: hr });
     const days = Math.floor(hr / 24);
-    if (days === 1) return 'updated yesterday';
-    if (days < 7) return `updated ${days} days ago`;
-    return 'updated ' + new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' });
+    if (days === 1) return tr("page.updated_yesterday");
+    if (days < 7) return tr("page.updated_days_days_ago", { days });
+    return tr("page.updated_date", { date: new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' }) });
   }
 
   function untilText(iso) {
-    if (!iso) return { text: 'No end date', soon: false };
+    if (!iso) return { text: tr("page.no_end_date"), soon: false };
     const end = new Date(iso);
-    if (Number.isNaN(end.getTime())) return { text: 'No end date', soon: false };
+    if (Number.isNaN(end.getTime())) return { text: tr("page.no_end_date"), soon: false };
     const now = new Date();
     const ms = end - now;
-    if (ms <= 0) return { text: 'Ended', soon: true };
+    if (ms <= 0) return { text: tr("page.ended"), soon: true };
     const time = end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const dayDiff = Math.round((new Date(end).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 864e5);
     let text;
-    if (dayDiff === 0) text = `until ${time}`;
-    else if (dayDiff === 1) text = `until tomorrow ${time}`;
-    else if (dayDiff < 7) text = `until ${end.toLocaleDateString([], { weekday: 'long' })} ${time}`;
-    else text = `until ${end.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`;
+    if (dayDiff === 0) text = tr("page.until_time", { time });
+    else if (dayDiff === 1) text = tr("page.until_tomorrow_time", { time });
+    else if (dayDiff < 7) text = tr("page.until_tolocaledatestring_time", { end: end.toLocaleDateString([], { weekday: 'long' }), time });
+    else text = tr("page.until_tolocaledatestring_time_2", { end: end.toLocaleDateString([], { day: 'numeric', month: 'short' }), time });
     const mins = Math.ceil(ms / 60000);
-    if (mins <= 60) text += ` · ${mins} min left`;
+    if (mins <= 60) text += tr("page.mins_min_left", { mins });
     return { text, soon: mins <= 15, ended: false, ms };
   }
 
@@ -449,14 +450,14 @@
 
   // -------------------------------------------------------------- screens
   const SCREENS = {
-    incomplete: ['link', 'This link is incomplete', 'Open the full link you were sent.'],
-    invalid: ['link', 'This link is not valid', 'Check that you opened the whole link, or ask the person who sent it for a new one.'],
-    ended: ['moon', 'This share has ended', 'Thank you. You can close this page.'],
-    too_many: ['clock', 'Too many attempts', 'Wait a few minutes and try again.'],
-    closed: ['lock', 'Not available right now', 'Ask the person who sent the link.'],
-    busy: ['clock', 'Busy right now', 'Many people are looking. This page tries again in a minute.'],
-    offline: ['wifiOff', 'You are offline', 'Check your connection. This page will try again by itself.'],
-    error: ['alert', 'Something went wrong', 'The home did not answer. Try again in a moment.'],
+    incomplete: ['link', tr("page.this_link_is_incomplete"), tr("page.open_the_full_link_you_were")],
+    invalid: ['link', tr("page.this_link_is_not_valid"), tr("page.check_that_you_opened_the_whole")],
+    ended: ['moon', tr("page.this_share_has_ended"), tr("page.thank_you_you_can_close_this")],
+    too_many: ['clock', tr("page.too_many_attempts"), tr("page.wait_a_few_minutes_and_try")],
+    closed: ['lock', tr("page.not_available_right_now"), tr("page.ask_the_person_who_sent_the")],
+    busy: ['clock', tr("page.busy_right_now"), tr("page.many_people_are_looking_this_page")],
+    offline: ['wifiOff', tr("page.you_are_offline"), tr("page.check_your_connection_this_page_will")],
+    error: ['alert', tr("page.something_went_wrong"), tr("page.the_home_did_not_answer_try")],
   };
 
   function showScreen(kind, say, retry) {
@@ -470,7 +471,7 @@
       h('h1', { class: 'screen-title', text: title }),
       h('p', { class: 'screen-text', text }),
     ];
-    if (retry) kids.push(h('button', { type: 'button', class: 'btn primary', onclick: retry, text: 'Try again' }));
+    if (retry) kids.push(h('button', { type: 'button', class: 'btn primary', onclick: retry, text: tr("page.try_again") }));
     app.replaceChildren(h('section', { class: 'screen' }, kids));
     app.removeAttribute('aria-busy');
     document.title = S.info && S.info.label ? S.info.label : 'Xenia';
@@ -489,15 +490,15 @@
       autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'go', maxlength: '64',
       'aria-describedby': errId });
     const err = h('p', { id: errId, class: 'signin-err', role: 'alert' });
-    const btn = h('button', { type: 'submit', class: 'btn primary signin-btn', text: 'Sign in' });
+    const btn = h('button', { type: 'submit', class: 'btn primary signin-btn', text: tr("page.sign_in") });
     const form = h('form', { class: 'signin-form', novalidate: true },
-      h('label', { class: 'code-label', for: id, text: 'Your code' }), input, err, btn);
+      h('label', { class: 'code-label', for: id, text: tr("page.your_code") }), input, err, btn);
     let busy = false;
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       if (busy) return;
       const code = input.value.trim();
-      if (!code) { err.textContent = 'Type the code you were given.'; input.focus(); return; }
+      if (!code) { err.textContent = tr("page.type_the_code_you_were_given"); input.focus(); return; }
       busy = true;
       err.textContent = '';
       btn.classList.add('busy');
@@ -506,7 +507,7 @@
       busy = false;
       btn.classList.remove('busy');
       btn.removeAttribute('aria-disabled');
-      if (r.net) { err.textContent = 'No connection. Check your internet and try again.'; return; }
+      if (r.net) { err.textContent = tr("page.no_connection_check_your_internet_and"); return; }
       if (r.status === 200 && r.body.ok && typeof r.body.session === 'string' && r.body.session) {
         saveSession(r.body.session);
         S.who = typeof r.body.name === 'string' && r.body.name ? r.body.name : null;
@@ -516,18 +517,18 @@
       }
       const s = typeof r.body.say === 'string' ? r.body.say : '';
       if (r.status === 403 || r.status === 429 || r.body.code === 'bad_code') {
-        err.textContent = s || (r.status === 429 ? 'Too many tries. Wait a few minutes and try again.' : 'That code is not right.');
+        err.textContent = s || (r.status === 429 ? tr("page.too_many_tries_wait_a_few") : tr("page.that_code_is_not_right"));
         input.select();
         return;
       }
       if (r.status === 404 || r.status === 410) { refusalScreen(r.status, r.body); return; }
-      err.textContent = s || 'That did not work. Try again in a moment.';
+      err.textContent = s || tr("page.that_did_not_work_try_again");
     });
     app.replaceChildren(h('section', { class: 'screen signin' },
       h('div', { class: 'screen-ico tone-signin' }, icon('person')),
-      h('h1', { class: 'screen-title', text: info.label || 'Shared with you' }),
-      h('p', { class: 'signin-from', text: `from ${info.home || 'home'}` }),
-      h('p', { class: 'screen-text', text: say || 'Sign in with the code you were given.' }),
+      h('h1', { class: 'screen-title', text: info.label || tr("page.shared_with_you") }),
+      h('p', { class: 'signin-from', text: tr("page.from_home", { home: info.home || tr("page.home_fallback") }) }),
+      h('p', { class: 'screen-text', text: say || tr("page.sign_in_with_the_code_you") }),
       form));
     app.removeAttribute('aria-busy');
     document.title = info.label || 'Xenia';
@@ -540,10 +541,10 @@
     btn.setAttribute('aria-disabled', 'true');
     const r = await api('/signout', 'POST', {});
     btn.removeAttribute('aria-disabled');
-    if (r.net) { toast('No connection. Check your internet and try again.'); return; }
+    if (r.net) { toast(tr("page.no_connection_check_your_internet_and")); return; }
     // Whatever the server said, this phone is no longer signed in.
     forgetSession();
-    showSignIn('You are signed out.');
+    showSignIn(tr("page.you_are_signed_out"));
   }
 
   // --------------------------------------------------------------- toast
@@ -570,7 +571,7 @@
       const yes = document.getElementById('confirm-yes');
       const no = document.getElementById('confirm-no');
       q.textContent = question;
-      note.textContent = 'This moves something in the real world. The owner is told each time it is used.';
+      note.textContent = tr("page.this_moves_something_in_the_real");
       yes.textContent = verb;
       const back = document.activeElement;
       let settled = false;
@@ -602,20 +603,20 @@
   }
 
   // -------------------------------------------------------------- actions
-  const VERB = { lock: 'Lock', unlock: 'Unlock', open: 'Open', close: 'Close', stop: 'Stop' };
+  const VERB = { lock: tr("page.lock"), unlock: tr("page.unlock"), open: tr("page.open"), close: tr("page.close"), stop: tr("page.stop") };
 
   async function act(eid, action, data, confirm) {
     const body = { entity_id: eid, action, data: data || {} };
     if (confirm) body.confirm = confirm;
     const r = await api('/act', 'POST', body);
-    if (r.net) { toast('No connection. Check your internet and try again.'); return false; }
+    if (r.net) { toast(tr("page.no_connection_check_your_internet_and")); return false; }
     if (r.status === 200 && r.body.ok && r.body.entity) { applyEntity(r.body.entity, true); return true; }
     // This device asks for the person's code on every use.
     if (r.status === 403 && r.body.code === 'confirm' && !confirm) {
       const code = await askCode();
       return code ? act(eid, action, data, code) : false;
     }
-    const say = typeof r.body.say === 'string' && r.body.say ? r.body.say : 'That did not work. Try again.';
+    const say = typeof r.body.say === 'string' && r.body.say ? r.body.say : tr("page.that_did_not_work_try_again_2");
     if (r.status === 410 || r.status === 401 || (r.status === 404 && ['unknown', 'bad_secret'].includes(r.body.code))) {
       refusalScreen(r.status, r.body);
       return false;
@@ -649,11 +650,11 @@
     if (was) { clearTimeout(was.timer); waiting.delete(e.entity_id); }
     const want = expectedStates(e.domain, action);
     if (!want || want.includes(e.state)) return;
-    const w = { want, says: `Sent — waiting for ${name}…`, timer: 0 };
+    const w = { want, says: tr("page.sent_waiting_for_name", { name }), timer: 0 };
     w.timer = setTimeout(() => {
       if (waiting.get(e.entity_id) !== w) return;
       waiting.delete(e.entity_id);
-      toast(`${name} hasn't reported back yet. It may be slow or offline.`, 8000);
+      toast(tr("page.name_hasn_t_reported_back_yet", { name }), 8000);
     }, WAIT_MS);
     waiting.set(e.entity_id, w);
     toast(w.says, WAIT_MS);
@@ -676,11 +677,11 @@
 
   function askCode(question) {
     return new Promise((resolve) => {
-      const inp = h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'one-time-code', class: 'code-in', 'aria-label': 'Your code' });
-      const ok = h('button', { type: 'submit', class: 'btn primary', text: 'Go' });
-      const no = h('button', { type: 'button', class: 'btn', text: 'Cancel' });
+      const inp = h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'one-time-code', class: 'code-in', 'aria-label': tr("page.your_code") });
+      const ok = h('button', { type: 'submit', class: 'btn primary', text: tr("page.go") });
+      const no = h('button', { type: 'button', class: 'btn', text: tr("page.cancel") });
       const form = h('form', { method: 'dialog', class: 'ask' },
-        h('p', { class: 'ask-q', text: question || 'Type your code to do that.' }), inp, h('div', { class: 'ask-btns' }, no, ok));
+        h('p', { class: 'ask-q', text: question || tr("page.type_your_code_to_do_that") }), inp, h('div', { class: 'ask-btns' }, no, ok));
       const dlg = h('dialog', { class: 'sheet' }, form);
       document.body.append(dlg);
       const done = (v) => { if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
@@ -694,11 +695,11 @@
 
   // A camera picture, fetched with the share's headers (an <img src> can't send them).
   async function loadSnapshot(eid, img, note) {
-    note.textContent = 'Loading picture…';
+    note.textContent = tr("page.loading_picture");
     let res;
-    try { res = await fetch(apiUrl('/snapshot?entity=' + encodeURIComponent(eid)), apiInit('GET')); } catch { note.textContent = 'No connection.'; return; }
+    try { res = await fetch(apiUrl('/snapshot?entity=' + encodeURIComponent(eid)), apiInit('GET')); } catch { note.textContent = tr("page.no_connection"); return; }
     if (!res.ok) {
-      let say = 'The camera did not answer.';
+      let say = tr("page.the_camera_did_not_answer");
       try { const b = await res.json(); if (b && typeof b.say === 'string' && b.say) say = b.say; } catch { /* not JSON */ }
       note.textContent = say;
       return;
@@ -708,13 +709,13 @@
     img.dataset.url = url;
     img.src = url;
     img.hidden = false;
-    note.textContent = 'Taken ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    note.textContent = tr("page.taken") + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
 
   function cameraBox(eid) {
-    const img = h('img', { class: 'snap', alt: 'Camera picture', hidden: true });
+    const img = h('img', { class: 'snap', alt: tr("page.camera_picture"), hidden: true });
     const note = h('span', { class: 'snap-note' });
-    const again = h('button', { type: 'button', class: 'btn', text: 'New picture' });
+    const again = h('button', { type: 'button', class: 'btn', text: tr("page.new_picture") });
     again.addEventListener('click', () => loadSnapshot(eid, img, note));
     setTimeout(() => loadSnapshot(eid, img, note), 0);
     const box = h('div', { class: 'snapbox' }, img, h('div', { class: 'snap-row' }, note, again));
@@ -726,23 +727,23 @@
   // The Wi-Fi the owner shared. The password is fetched only when asked for.
   function wifiCard(c) {
     const out = h('div', { class: 'wifi-out' });
-    const show = h('button', { type: 'button', class: 'btn primary', text: 'Show password and QR' });
+    const show = h('button', { type: 'button', class: 'btn primary', text: tr("page.show_password_and_qr") });
     show.addEventListener('click', async () => {
       const r = await api('/credential?id=' + encodeURIComponent(c.id));
-      if (r.status !== 200 || !r.body.ok) { toast(typeof r.body.say === 'string' && r.body.say ? r.body.say : 'That did not work. Try again.'); return; }
+      if (r.status !== 200 || !r.body.ok) { toast(typeof r.body.say === 'string' && r.body.say ? r.body.say : tr("page.that_did_not_work_try_again_2")); return; }
       const qr = h('div', { class: 'wifi-qr' });
       // As a picture, never as markup: an SVG in an <img> cannot run anything.
-      if (r.body.qr_svg) qr.append(h('img', { src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(r.body.qr_svg), alt: 'Join code' }));
+      if (r.body.qr_svg) qr.append(h('img', { src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(r.body.qr_svg), alt: tr("page.join_code") }));
       out.replaceChildren(
         r.body.qr_svg ? qr : h('span'),
-        h('p', { class: 'wifi-line' }, h('span', { class: 'k', text: 'Network ' }), h('b', { text: r.body.ssid })),
-        h('p', { class: 'wifi-line' }, h('span', { class: 'k', text: 'Password ' }), h('b', { class: 'pw', text: r.body.secret || '(none)' })),
-        h('p', { class: 'wifi-hint', text: 'Point your phone camera at the code to join.' }));
+        h('p', { class: 'wifi-line' }, h('span', { class: 'k', text: tr("page.network") }), h('b', { text: r.body.ssid })),
+        h('p', { class: 'wifi-line' }, h('span', { class: 'k', text: tr("page.password") }), h('b', { class: 'pw', text: r.body.secret || '(none)' })),
+        h('p', { class: 'wifi-hint', text: tr("page.point_your_phone_camera_at_the") }));
       show.remove();
     });
     return h('article', { class: 'tile wifi' },
       h('div', { class: 'top' }, h('span', { class: 'ico wifi-ico', 'aria-hidden': 'true', text: '📶' }),
-        h('div', { class: 'txt' }, h('span', { class: 'name', text: c.label || 'Wi-Fi' }),
+        h('div', { class: 'txt' }, h('span', { class: 'name', text: c.label || tr("page.wi_fi") }),
           h('span', { class: 'state', text: c.ssid }))),
       out, show);
   }
@@ -767,12 +768,12 @@
     if (!e) return false;
     if (SENSITIVE.has(e.domain) && action !== 'stop') {
       const verb = VERB[action] || cap(action);
-      const ok = await confirmAsk(`${verb} the ${nameOf(v, e)}?`, verb);
+      const ok = await confirmAsk(tr("page.verb_the_nameof", { verb, name: nameOf(v, e) }), verb);
       if (!ok) { syncControls(v); return false; }
     }
     // A lock or an alarm that asks for its own code: asked here, sent with this one request, kept nowhere.
     if (needsDeviceCode(e, action)) {
-      const code = await askCode(`Type the code for the ${nameOf(v, e)}.`);
+      const code = await askCode(tr("page.type_the_code_for_the_nameof", { name: nameOf(v, e) }));
       if (!code) { syncControls(v); return false; }
       data = { ...(data || {}), code };
     }
@@ -793,15 +794,15 @@
       const on = isOn(e);
       let a = on ? 'turn_off' : 'turn_on';
       if (!A.has(a)) a = A.has('toggle') ? 'toggle' : null;
-      return a && { action: a, label: on ? 'Turn off' : 'Turn on' };
+      return a && { action: a, label: on ? tr("page.turn_off") : tr("page.turn_on") };
     }
-    if (d === 'lock') return e.state === 'locked' ? A.has('unlock') && { action: 'unlock', label: 'Unlock' }
-      : A.has('lock') && { action: 'lock', label: 'Lock' };
-    if (d === 'cover' || d === 'valve') return e.state === 'closed' ? A.has('open') && { action: 'open', label: 'Open' }
-      : A.has('close') && { action: 'close', label: 'Close' };
-    if (d === 'scene' && A.has('activate')) return { action: 'activate', label: 'Run' };
-    if (d === 'script' && A.has('run')) return { action: 'run', label: 'Run' };
-    if ((d === 'button' || d === 'input_button') && A.has('press')) return { action: 'press', label: 'Press' };
+    if (d === 'lock') return e.state === 'locked' ? A.has('unlock') && { action: 'unlock', label: tr("page.unlock") }
+      : A.has('lock') && { action: 'lock', label: tr("page.lock") };
+    if (d === 'cover' || d === 'valve') return e.state === 'closed' ? A.has('open') && { action: 'open', label: tr("page.open") }
+      : A.has('close') && { action: 'close', label: tr("page.close") };
+    if (d === 'scene' && A.has('activate')) return { action: 'activate', label: tr("page.run") };
+    if (d === 'script' && A.has('run')) return { action: 'run', label: tr("page.run") };
+    if ((d === 'button' || d === 'input_button') && A.has('press')) return { action: 'press', label: tr("page.press") };
     return null;
   }
 
@@ -832,7 +833,7 @@
       const ok = await run(v, action, {}, b);
       if (ok) {
         b.classList.add('done');
-        txt.textContent = 'Done';
+        txt.textContent = tr("page.done");
         clearTimeout(doneTimer);
         doneTimer = setTimeout(() => { b.classList.remove('done'); txt.textContent = label; }, 1800);
       }
@@ -881,7 +882,7 @@
     // "change" fires on release (and per key press); a short wait groups key presses.
     input.addEventListener('change', () => { editing = true; clearTimeout(timer); timer = setTimeout(flush, 250); });
     return { el: wrap, inputs: [input], sync(e) {
-      input.setAttribute('aria-label', `${o.label} of ${nameOf(v, e)}`);
+      input.setAttribute('aria-label', tr("page.label_of_nameof", { label: o.label, name: nameOf(v, e) }));
       if (editing) return;
       const val = o.get(e);
       if (val == null) { input.value = String(o.min); out.textContent = o.empty || '—'; }
@@ -937,9 +938,9 @@
       const plus = h('button', { type: 'button', class: 'round' }, icon('plus'));
       return { val, box, minus, plus, row: h('div', { class: 'climate' }, minus, box, plus), pending: null };
     };
-    const one = mk('Set to'), lo = mk('Heat to'), hi = mk('Cool to');
-    const rows = [[one, 'temperature', 'target temperature'], [lo, 'target_temp_low', 'heating target'],
-      [hi, 'target_temp_high', 'cooling target']];
+    const one = mk(tr("page.set_to")), lo = mk(tr("page.heat_to")), hi = mk(tr("page.cool_to"));
+    const rows = [[one, 'temperature', tr("page.target_temperature")], [lo, 'target_temp_low', tr("page.heating_target")],
+      [hi, 'target_temp_high', tr("page.cooling_target")]];
     const wrap = h('div', { class: 'thermo-ctl' }, one.row, lo.row, hi.row);
     let timer = 0;
     const show = (s, t) => { s.val.textContent = t == null ? '—' : `${fmtNum(t)}${d.unit || '°'}`; };
@@ -978,8 +979,8 @@
       const r = range(e);
       one.row.hidden = r; lo.row.hidden = !r; hi.row.hidden = !r;
       for (const [s, key, what] of rows) {
-        s.minus.setAttribute('aria-label', `Lower ${what} of ${nameOf(v, e)}`);
-        s.plus.setAttribute('aria-label', `Raise ${what} of ${nameOf(v, e)}`);
+        s.minus.setAttribute('aria-label', tr("page.lower_what_of_nameof", { what, name: nameOf(v, e) }));
+        s.plus.setAttribute('aria-label', tr("page.raise_what_of_nameof", { what, name: nameOf(v, e) }));
         if (s.pending != null) continue;
         const t = cur(e, key);
         show(s, t);
@@ -1012,8 +1013,8 @@
     input.addEventListener('input', () => { editing = true; });
     input.addEventListener('change', () => { if (!v.busy) send(Number(input.value), wrap); });
     return { el: wrap, inputs: [input, ...dots.map((x) => x[1])], sync(e) {
-      input.setAttribute('aria-label', `${d.label} of ${nameOf(v, e)}`);
-      for (const [hu, b] of dots) b.setAttribute('aria-label', `${d.label} hue ${hu} for ${nameOf(v, e)}`);
+      input.setAttribute('aria-label', tr("page.label_of_nameof", { label: d.label, name: nameOf(v, e) }));
+      for (const [hu, b] of dots) b.setAttribute('aria-label', tr("page.label_hue_hu_for_nameof", { label: d.label, hue: hu, name: nameOf(v, e) }));
       if (editing) return;
       const hs = readVal(e, d.read);
       const hu = Array.isArray(hs) && Number.isFinite(Number(hs[0])) ? Number(hs[0]) : null;
@@ -1089,18 +1090,18 @@
       const meta = h('div', { class: 'meta-line' }, v.ago);
       if (!controllable && e.access !== 'control' && e.access !== 'talk' && e.access !== 'announce') {   // talk / announce: you act through the live view or the Speak box
         const ro = h('span', { class: 'ro' }, icon('eye'));
-        if (!S.viewOnlyHinted) { ro.append(h('span', { text: 'view only' })); S.viewOnlyHinted = true; }
-        else ro.append(h('span', { class: 'sr', text: 'view only' }));
+        if (!S.viewOnlyHinted) { ro.append(h('span', { text: tr("page.view_only") })); S.viewOnlyHinted = true; }
+        else ro.append(h('span', { class: 'sr', text: tr("page.view_only") }));
         meta.append(ro);
       }
       txt.append(meta);
       // What the owner limited, said once, plainly.
-      if (e.clamp && e.clamp.temperature) meta.append(h('span', { class: 'lim', text: `${e.clamp.temperature[0]}–${e.clamp.temperature[1]}° allowed` }));
-      if (e.confirm) meta.append(h('span', { class: 'lim', text: 'asks for your code' }));
-      if (paused) meta.append(h('span', { class: 'lim', text: 'paused' }));
+      if (e.clamp && e.clamp.temperature) meta.append(h('span', { class: 'lim', text: tr("page.temperature_temperature2_allowed", { low: e.clamp.temperature[0], high: e.clamp.temperature[1] }) }));
+      if (e.confirm) meta.append(h('span', { class: 'lim', text: tr("page.asks_for_your_code") }));
+      if (paused) meta.append(h('span', { class: 'lim', text: tr("page.paused_note") }));
       if (e.stats && Array.isArray(e.stats.buckets)) {
         const b = e.stats.buckets[e.stats.buckets.length - 1];
-        meta.append(h('span', { class: 'lim', text: b ? `last hour ${b.min}–${b.max}` : 'hourly summaries only' }));
+        meta.append(h('span', { class: 'lim', text: b ? tr("page.last_hour_min_max", { min: b.min, max: b.max }) : tr("page.hourly_summaries_only") }));
       }
       const ctl = controllable ? buildControls(v, e) : { inline: null, below: null };
       v.root = h(variant === 'tile' ? 'article' : 'div',
@@ -1160,20 +1161,20 @@
     S.pill = { el: pill, txt: pillTxt };
     const meta = h('div', { class: 'hd-meta' }, pill);
     if (info.every) {
-      const pace = { 5: 'every 5 s', 30: 'every 30 s', 60: 'every minute', 300: 'every 5 minutes' }[info.every];
-      if (pace) meta.append(h('span', { class: 'opens', text: `Updates ${pace}` }));
+      const pace = { 5: tr("page.every_5_s"), 30: tr("page.every_30_s"), 60: tr("page.every_minute"), 300: tr("page.every_5_minutes") }[info.every];
+      if (pace) meta.append(h('span', { class: 'opens', text: tr("page.updates_pace", { pace }) }));
     }
     if (typeof info.opens_left === 'number') {
       const n = info.opens_left;
-      meta.append(h('span', { class: 'opens', text: n === 1 ? '1 open left' : `${n} opens left` }));
+      meta.append(h('span', { class: 'opens', text: n === 1 ? tr("page.n1_open_left") : tr("page.n_opens_left", { n }) }));
     }
     updatePill();
     const who = S.session && S.who ? h('p', { class: 'hd-who' },
-      h('span', { class: 'who-name' }, 'Signed in as ', h('strong', { text: S.who })),
-      h('button', { type: 'button', class: 'linkbtn', text: 'Sign out', onclick: (ev) => signOut(ev.currentTarget) })) : null;
+      h('span', { class: 'who-name' }, tr("page.signed_in_as"), h('strong', { text: S.who })),
+      h('button', { type: 'button', class: 'linkbtn', text: tr("page.sign_out"), onclick: (ev) => signOut(ev.currentTarget) })) : null;
     return h('header', { class: 'hd' },
-      h('h1', { class: 'hd-title', text: info.label || 'Shared with you' }),
-      h('p', { class: 'hd-from', text: `from ${info.home || 'home'}` }),
+      h('h1', { class: 'hd-title', text: info.label || tr("page.shared_with_you") }),
+      h('p', { class: 'hd-from', text: tr("page.from_home", { home: info.home || tr("page.home_fallback") }) }),
       meta, who);
   }
 
@@ -1182,7 +1183,7 @@
     const u = untilText(S.info.until);
     S.pill.txt.textContent = u.text;
     S.pill.el.classList.toggle('soon', !!u.soon);
-    S.pill.el.setAttribute('aria-label', S.info.until ? `Shared ${u.text}` : 'Shared with no end date');
+    S.pill.el.setAttribute('aria-label', S.info.until ? tr("page.shared_text", { text: u.text }) : tr("page.shared_with_no_end_date"));
   }
 
   function renderCard(card, used) {
@@ -1220,15 +1221,15 @@
     }
     const rest = [...S.ents.keys()].filter((x) => !used.has(x));
     if (rest.length) {
-      body.append(h('h2', { class: 'section', text: 'Also shared' }));
+      body.append(h('h2', { class: 'section', text: tr("page.also_shared") }));
       rest.forEach((x) => body.append(makeView(x, 'tile')));
     }
-    if (info.paused) body.prepend(h('p', { class: 'opens-on', role: 'status', 'data-paused': '', text: 'Controls are paused by the owner for now.' }));
-    if (info.opens_on) body.prepend(h('p', { class: 'opens-on', text: `Controls work only while ${info.opens_on.label} is ${info.opens_on.state}.` }));
+    if (info.paused) body.prepend(h('p', { class: 'opens-on', role: 'status', 'data-paused': '', text: tr("page.controls_are_paused_by_the_owner") }));
+    if (info.opens_on) body.prepend(h('p', { class: 'opens-on', text: tr("page.controls_work_only_while_label_is", { label: info.opens_on.label, state: info.opens_on.state }) }));
     if (Array.isArray(info.credentials) && info.credentials.length) {
       body.prepend(...info.credentials.map(wifiCard));
     }
-    if (!S.ents.size) body.append(h('p', { class: 'empty', text: 'Nothing is shared here right now.' }));
+    if (!S.ents.size) body.append(h('p', { class: 'empty', text: tr("page.nothing_is_shared_here_right_now") }));
     // announce-seam: "Speak to the house" (announce.js) when this share lets them speak on a speaker.
     if (window.XeniaAnnounce) { const ab = window.XeniaAnnounce.box({ ents: S.ents, url: apiUrl, init: apiInit, toast, refuse: refusalScreen }); if (ab) body.prepend(ab); }
     app.replaceChildren(renderHeader(info), body);
@@ -1296,7 +1297,7 @@
     try {
       const r = await api('/state');
       if (S.stopped) return;
-      if (r.net) { toast('This share was changed. Reload the page to see it.'); return; }
+      if (r.net) { toast(tr("page.this_share_was_changed_reload_the")); return; }
       if (r.status !== 200 || !r.body.ok) { refusalScreen(r.status, r.body); return; }
       const before = [...S.ents.keys()].sort().join('\u0000');
       setInfo(r.body);
@@ -1442,7 +1443,7 @@
 
   function showLoading() {
     app.setAttribute('aria-busy', 'true');
-    app.replaceChildren(h('div', { class: 'skeleton', 'aria-label': 'Loading' },
+    app.replaceChildren(h('div', { class: 'skeleton', 'aria-label': tr("page.loading") },
       ['sk-title', 'sk-line', 'sk-pill', 'sk-card', 'sk-card', 'sk-card short'].map((c) => h('div', { class: `sk ${c}` }))));
   }
 

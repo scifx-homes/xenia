@@ -303,8 +303,10 @@ def page_waits():
     www = os.path.join(ROOT, "custom_components", "xenia", "www")
     js = open(os.path.join(www, "share.js"), encoding="utf-8").read()
     panel = open(os.path.join(www, "panel.js"), encoding="utf-8").read()
+    # the words are in i18n/en.json since the panel and the page became translatable
+    words = json.dumps(json.load(open(os.path.join(www, "i18n", "en.json"), encoding="utf-8")), ensure_ascii=False)
     ck("share.js: after a lock, cover, valve or alarm action it says it was sent and waits",
-       "Sent — waiting for ${name}…" in js and "const WAIT_MS = 30000;" in js
+       "Sent — waiting for {name}…" in words and 'tr("page.sent_waiting_for_name", { name })' in js and "const WAIT_MS = 30000;" in js
        and re.search(r"const ok = await act\(e\.entity_id, action, data\);[^}]*waitForDevice\(", js, re.S))
     ck("share.js: the expected states, for locks, covers and valves, and alarms",
        all(w in js for w in ("unlock: ['unlocked', 'unlocking', 'open', 'opening']", "lock: ['locked', 'locking']",
@@ -313,10 +315,12 @@ def page_waits():
     ck("share.js: the device's own state ends the wait (every update goes through applyEntity)",
        re.search(r"function applyEntity\(e, fromAct\) \{.*?S\.ents\.set\(e\.entity_id, e\);\s*deviceReported\(e\);", js, re.S))
     ck("share.js: after 30 s, a calm note",
-       "hasn't reported back yet. It may be slow or offline." in js)
-    verbs = re.search(r"const ACT_VERBS = \{(.*?)\};", panel, re.S).group(1)
+       "hasn't reported back yet. It may be slow or offline." in words and "page.name_hasn_t_reported_back_yet" in js)
+    verbs = re.search(r"const ACT_VERBS = lazy\(\(\) => \(\{(.*?)\}\)\);", panel, re.S).group(1)
+    en = json.load(open(os.path.join(www, "i18n", "en.json"), encoding="utf-8"))
+    said = [en.get(k.split(".")[0], {}).get(k.split(".", 1)[1], "") for k in re.findall(r'tr\("([^"]+)"\)', verbs)]
     ck("panel.js: a share's own log says actions as asked too",
-       re.findall(r'"([^"]*)"', verbs) and all(v.startswith("Asked to") for v in re.findall(r'"([^"]*)"', verbs)))
+       said and all(v.startswith("Asked to") for v in said), said)
 
 
 def verify(root, h):

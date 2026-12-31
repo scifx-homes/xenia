@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.4 — Xenia can be translated
+
+Nothing to do on your side. In English, Xenia looks and works as before.
+
+- **Xenia can be translated.** Every word of the panel, the "Shared with me" dashboard and the phone page (what a guest sees, with its notifications, live view and spoken messages) is now in a language file, so Xenia can speak another language without changing its code.
+- **Which language.** The panel and the dashboard follow the language of your Home Assistant profile; the phone page follows the guest's browser. `de-AT` uses an Austrian German file if there is one, otherwise German.
+- **Anything not translated shows in English,** so a translation can start small and grow.
+- **Dates and times** on the panel and the dashboard follow your profile's language too; on the phone page they follow the guest's browser.
+- **Setting Xenia up** (Settings → Devices & services: setup, Configure, Repairs, the connection and visitor sensors) is translated the way Home Assistant translates every integration.
+- **Not translatable yet:** sentences the home's server writes and the panel or page shows as they come: the lines in Activity, error messages and the reasons a home or a phone was refused. Also the names of Xenia's devices and anything Home Assistant shows beyond what it translates itself. These stay in English for now.
+- **How to add a language:** [docs/TRANSLATING.md](docs/TRANSLATING.md). Translators are credited here, in the release that brings their language.
+- **Home Assistant stays responsive when a guest opens a Wi-Fi network.** The QR code a phone camera reads to join is now drawn in the background, not on Home Assistant's main loop (from the HACS Marketplace review).
+
 ## 1.0.3 — the Home Assistant review
 
 Changes asked for in the review of Xenia for the HACS Marketplace. Nothing to do on your side.

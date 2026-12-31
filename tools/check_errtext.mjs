@@ -9,9 +9,8 @@ import { fileURLToPath, pathToFileURL } from "url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkg = process.argv[2] || path.join(here, "..", "custom_components", "xenia");
 
-const reg = {};
-globalThis.HTMLElement = class {};
-globalThis.customElements = { get: (n) => reg[n], define: (n, c) => { reg[n] = c; } };
+import { setup } from "./node_www.mjs";
+const reg = setup();
 const logged = [];
 console.error = (...a) => { logged.push(a); };
 

@@ -586,7 +586,11 @@ ck("nvr: read from Home Assistant's public registries only",
    "entity_registry as er" in _src and "device_registry as dr" in _src and "runtime_data" not in _src)
 _js = open(os.path.join(PKG, "www", "intercom.js"), encoding="utf-8").read()
 ck("page: Talk is shown only for talk over webrtc", "c.talkBtn.hidden = !(c.sess && c.sess.talk === 'webrtc');" in _js)
-ck("page: says plainly when talking back isn't available", "Talking back isn't available for this camera." in _js)
+import json  # noqa: E402
+_en = json.load(open(os.path.join(PKG, "www", "i18n", "en.json"), encoding="utf-8"))   # the page's words
+ck("page: says plainly when talking back isn't available",
+   'hint(c, tr("page_intercom.talking_back_isnt_available_for"))' in _js
+   and _en["page_intercom"]["talking_back_isnt_available_for"] == "Talking back isn't available for this camera.")
 ck("page: no WebSocket, worklet or /talk call left",
    all(x not in _js for x in ("WebSocket", "audioWorklet", "/talk", "intercom-mic")))
 ck("files: reolink_talk.py and intercom-mic.js are gone",

@@ -9,6 +9,7 @@
 'use strict';
 
 (() => {
+  const tr = window.XeniaI18n.t;   // the words, in the reader's language (i18n.js)
   const CSS = `
 .ann [hidden] { display: none !important; }
 .ann-title { font-weight: 650; font-size: 17px; margin: 0 0 10px; }
@@ -79,30 +80,30 @@
   // ------------------------------------------------------------ building the box
   function build() {
     const els = {};
-    els.title = h('h2', { class: 'ann-title', text: 'Speak to the house' });
-    els.speakers = h('div', { class: 'ann-speakers', role: 'group', 'aria-label': 'Speakers' });
-    els.typeBtn = h('button', { type: 'button', 'aria-pressed': 'true', text: 'Type', onclick: () => setMode('text') });
-    els.recBtnMode = h('button', { type: 'button', 'aria-pressed': 'false', text: 'Record', onclick: () => setMode('voice') });
-    els.mode = h('div', { class: 'ann-mode', role: 'group', 'aria-label': 'Message' }, els.typeBtn, els.recBtnMode);
-    els.text = h('textarea', { class: 'ann-text', maxlength: '200', rows: '3', 'aria-label': 'Message', placeholder: 'Type a short message' });
+    els.title = h('h2', { class: 'ann-title', text: tr("page_announce.speak_to_the_house") });
+    els.speakers = h('div', { class: 'ann-speakers', role: 'group', 'aria-label': tr("page_announce.speakers") });
+    els.typeBtn = h('button', { type: 'button', 'aria-pressed': 'true', text: tr("page_announce.type"), onclick: () => setMode('text') });
+    els.recBtnMode = h('button', { type: 'button', 'aria-pressed': 'false', text: tr("page_announce.record"), onclick: () => setMode('voice') });
+    els.mode = h('div', { class: 'ann-mode', role: 'group', 'aria-label': tr("page_announce.message") }, els.typeBtn, els.recBtnMode);
+    els.text = h('textarea', { class: 'ann-text', maxlength: '200', rows: '3', 'aria-label': tr("page_announce.message"), placeholder: tr("page_announce.type_a_short_message") });
     els.count = h('span', { class: 'ann-count', text: '0/200' });
-    els.sendText = h('button', { type: 'button', class: 'btn primary', text: 'Send', onclick: sendText });
+    els.sendText = h('button', { type: 'button', class: 'btn primary', text: tr("page_announce.send"), onclick: sendText });
     els.textPane = h('div', { class: 'ann-pane' }, els.text, h('div', { class: 'ann-row' }, els.sendText, els.count));
     els.text.addEventListener('input', () => { paint(); });
-    els.rec = h('button', { type: 'button', class: 'btn ann-rec', text: 'Hold to record' });
+    els.rec = h('button', { type: 'button', class: 'btn ann-rec', text: tr("page_announce.hold_to_record") });
     els.rec.addEventListener('pointerdown', onPress);
     els.rec.addEventListener('pointerup', onRelease);
     els.rec.addEventListener('pointercancel', onRelease);
     els.rec.addEventListener('contextmenu', (ev) => ev.preventDefault());
     els.rec.addEventListener('keydown', (ev) => { if (ev.key === ' ' || ev.key === 'Enter') { ev.preventDefault(); if (A.recState === 'recording') stopRec(); else startRec(); } });
     els.timer = h('div', { class: 'ann-timer', 'aria-live': 'off' });
-    els.sendVoice = h('button', { type: 'button', class: 'btn primary', text: 'Send', onclick: sendVoice });
-    els.again = h('button', { type: 'button', class: 'btn', text: 'Record again', onclick: () => { if (Date.now() < (A.guardUntil || 0)) return; dropRecording(); paint(); } });
+    els.sendVoice = h('button', { type: 'button', class: 'btn primary', text: tr("page_announce.send"), onclick: sendVoice });
+    els.again = h('button', { type: 'button', class: 'btn', text: tr("page_announce.record_again"), onclick: () => { if (Date.now() < (A.guardUntil || 0)) return; dropRecording(); paint(); } });
     els.doneRow = h('div', { class: 'ann-row' }, els.sendVoice, els.again);
     els.voicePane = h('div', { class: 'ann-pane' }, els.rec, els.timer, els.doneRow);
     els.note = h('p', { class: 'ann-note' });
     els.status = h('p', { class: 'ann-status', role: 'status', 'aria-live': 'polite' });
-    els.root = h('section', { class: 'tile ann', 'aria-label': 'Speak to the house' },
+    els.root = h('section', { class: 'tile ann', 'aria-label': tr("page_announce.speak_to_the_house") },
       els.title, els.speakers, els.mode, els.textPane, els.voicePane, els.note, els.status);
     return els;
   }
@@ -123,9 +124,9 @@
     const btn = (id, label, title) => h('button', { type: 'button', class: 'ann-spk', 'data-id': id, title,
       'aria-pressed': String(A.sel.has(id)), onclick: () => toggle(id) , text: label });
     const kids = [];
-    if (list.length > 1) kids.push(btn('all', 'All speakers'));
+    if (list.length > 1) kids.push(btn('all', tr("page_announce.all_speakers")));
     for (const s of list) {
-      const b = btn(s.entity_id, s.name, s.typed ? null : 'This speaker can\'t take messages.');
+      const b = btn(s.entity_id, s.name, s.typed ? null : tr("page_announce.this_speaker_can_t_take_messages"));
       if (!s.typed) b.disabled = true;
       kids.push(b);
     }
@@ -168,29 +169,29 @@
     e.count.textContent = `${n}/200`;
     const blocked = !!(quiet || paused || A.sending || wait > 0 || !picked.length);
     e.sendText.disabled = blocked || !e.text.value.trim();
-    e.sendText.textContent = A.sending && A.mode === 'text' ? 'Sending…' : 'Send';
+    e.sendText.textContent = A.sending && A.mode === 'text' ? tr("page_announce.sending") : tr("page_announce.send");
     // the recorder
     const rs = A.recState;
     e.rec.hidden = rs === 'done';
     e.rec.disabled = blocked && rs !== 'recording';
     e.rec.classList.toggle('on', rs === 'recording');
-    e.rec.textContent = rs === 'recording' ? (A.tapMode ? 'Tap to stop' : 'Release to stop') : rs === 'starting' ? 'Starting…' : 'Hold to record';
+    e.rec.textContent = rs === 'recording' ? (A.tapMode ? tr("page_announce.tap_to_stop") : tr("page_announce.release_to_stop")) : rs === 'starting' ? tr("page_announce.starting") : tr("page_announce.hold_to_record");
     e.rec.setAttribute('aria-pressed', String(rs === 'recording'));
-    e.timer.textContent = rs === 'recording' ? `${fmt(A.secs)} / ${fmt(A.info ? A.info.max_s : 20)}` : rs === 'done' ? `Recorded ${fmt(A.secs)}` : 'Hold, or tap to start and tap to stop. Up to 20 seconds.';
+    e.timer.textContent = rs === 'recording' ? `${fmt(A.secs)} / ${fmt(A.info ? A.info.max_s : 20)}` : rs === 'done' ? tr("page_announce.recorded_value", { length: fmt(A.secs) }) : tr("page_announce.hold_or_tap_to_start_and");
     e.doneRow.hidden = rs !== 'done';
     e.sendVoice.disabled = blocked || !voiceOk.length;
-    e.sendVoice.textContent = A.sending && A.mode === 'voice' ? 'Sending…' : 'Send';
+    e.sendVoice.textContent = A.sending && A.mode === 'voice' ? tr("page_announce.sending") : tr("page_announce.send");
     // one note: why they can't send now, or which speakers take typed messages only
     let note = '';
-    if (paused) note = 'The owner has paused this share.';
-    else if (quiet) note = A.info.quiet_say || 'Messages are off right now.';
-    else if (wait > 0) note = `Next message in ${wait} s.`;
-    else if (!picked.length) note = 'Pick a speaker.';
+    if (paused) note = tr("page_announce.the_owner_has_paused_this_share");
+    else if (quiet) note = A.info.quiet_say || tr("page_announce.messages_are_off_right_now");
+    else if (wait > 0) note = tr("page_announce.next_message_in_wait_s", { wait });
+    else if (!picked.length) note = tr("page_announce.pick_a_speaker");
     else if (A.mode === 'voice' && voiceOk.length < picked.length) {
       const typedOnly = picked.filter((s) => !s.voice).map((s) => s.name);
-      note = `${typedOnly.join(', ')} ${typedOnly.length === 1 ? 'takes' : 'take'} typed messages only.`;
+      note = tr("page_announce.typed_messages_only", { names: typedOnly.join(', '), n: typedOnly.length });
     } else if (!canRecord() && voiceOk.length && A.mode === 'text') {
-      note = window.isSecureContext ? '' : 'Recording needs a secure (https) address.';
+      note = window.isSecureContext ? '' : tr("page_announce.recording_needs_a_secure_https_address");
     }
     e.note.textContent = note;
     e.note.hidden = !note;
@@ -223,7 +224,7 @@
   }
 
   async function startRec() {
-    if (!canRecord()) { status('Recording needs a secure (https) address.', true); return; }
+    if (!canRecord()) { status(tr("page_announce.recording_needs_a_secure_https_address"), true); return; }
     A.recState = 'starting';
     A.stopWhenStarted = false;
     status('');
@@ -233,7 +234,7 @@
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch {
       A.recState = 'idle';
-      status('The microphone is not available. Allow it in the browser and try again.', true);
+      status(tr("page_announce.the_microphone_is_not_available_allow"), true);
       paint();
       return;
     }
@@ -245,7 +246,7 @@
     } catch {
       stopStream();
       A.recState = 'idle';
-      status('This browser can\'t record here. Type a message instead.', true);
+      status(tr("page_announce.this_browser_can_t_record_here"), true);
       paint();
       return;
     }
@@ -259,7 +260,7 @@
       A.blob = new Blob(A.chunks, { type: t });
       A.rec = null;
       A.recState = A.blob.size && A.secs >= 0.5 ? 'done' : 'idle';
-      if (A.recState === 'idle') status('That was too short. Hold a little longer.', true);
+      if (A.recState === 'idle') status(tr("page_announce.that_was_too_short_hold_a"), true);
       paint();
     };
     rec.start(250);
@@ -301,7 +302,7 @@
 
   function after(r, okText) {
     const b = r.body || {};
-    if (r.net) { status('No connection. Check your internet and try again.', true); return false; }
+    if (r.net) { status(tr("page_announce.no_connection_check_your_internet_and"), true); return false; }
     if (typeof b.wait_s === 'number' && b.wait_s > 0) A.waitUntil = Date.now() + b.wait_s * 1000;
     if (r.status === 200 && b.ok) { status(sayOf(b, okText), false); return true; }
     if ((r.status === 401 || r.status === 410 || (r.status === 404 && ['unknown', 'bad_secret'].includes(b.code))) && A.helpers.refuse) {
@@ -309,7 +310,7 @@
       return false;
     }
     if (b.code === 'quiet_hours' && A.info) { A.info.quiet_now = true; A.info.quiet_say = b.say; }
-    status(sayOf(b, 'That did not work. Try again.'), true);
+    status(sayOf(b, tr("page_announce.that_did_not_work_try_again")), true);
     return false;
   }
 
@@ -320,7 +321,7 @@
     paint();
     const r = await call('/announce', A.helpers.init('POST', { to: target(), text }));
     A.sending = false;
-    if (after(r, 'Sent.')) A.els.text.value = '';
+    if (after(r, tr("page_announce.sent"))) A.els.text.value = '';
     paint();
   }
 
@@ -335,7 +336,7 @@
     const q = t === 'all' ? 'all' : t.map(encodeURIComponent).join(',');
     const r = await call('/announce/voice?to=' + q, init);
     A.sending = false;
-    if (after(r, 'Sent.')) dropRecording(true);
+    if (after(r, tr("page_announce.sent"))) dropRecording(true);
     paint();
   }
 

@@ -13,6 +13,7 @@
 'use strict';
 
 (() => {
+  const tr = window.XeniaI18n.t;   // the words, in the reader's language (i18n.js)
   const START_WAIT_MS = 10000;   // no picture by then: back to the still picture
   const FAST_POLL_MS = 1000;     // while connecting, collect the camera's candidates quickly
   const MIC = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
@@ -80,13 +81,13 @@
       talking: false, talkSent: false, queue: [], offered: false, poll: 0, startTimer: 0, missing: 0,
     };
     c.video = h('video', { class: 'ic-video', playsinline: true, autoplay: true, muted: true, hidden: true,
-      'aria-label': 'Live video' });
+      'aria-label': tr("page_intercom.live_video") });
     c.video.muted = true;
     c.video.playsInline = true;
-    c.liveBtn = h('button', { type: 'button', class: 'btn primary', text: 'Live', onclick: () => start(c) });
-    c.soundBtn = h('button', { type: 'button', class: 'btn', text: 'Sound on', 'aria-pressed': 'false', onclick: () => sound(c) });
-    c.talkBtn = h('button', { type: 'button', class: 'btn', text: 'Talk', 'aria-pressed': 'false', onclick: () => talk(c) });
-    c.stopBtn = h('button', { type: 'button', class: 'btn', text: 'Stop', onclick: () => stop(c, true, '') });
+    c.liveBtn = h('button', { type: 'button', class: 'btn primary', text: tr("page_intercom.live"), onclick: () => start(c) });
+    c.soundBtn = h('button', { type: 'button', class: 'btn', text: tr("page_intercom.sound_on"), 'aria-pressed': 'false', onclick: () => sound(c) });
+    c.talkBtn = h('button', { type: 'button', class: 'btn', text: tr("page_intercom.talk"), 'aria-pressed': 'false', onclick: () => talk(c) });
+    c.stopBtn = h('button', { type: 'button', class: 'btn', text: tr("page_intercom.stop"), onclick: () => stop(c, true, '') });
     c.hint = h('p', { class: 'ic-hint', hidden: true });
     c.row = h('div', { class: 'ic-row', hidden: true }, c.soundBtn, c.talkBtn, c.stopBtn);
     return c;
@@ -120,10 +121,10 @@
     c.liveBtn.hidden = live;
     c.row.hidden = c.state !== 'live';
     c.talkBtn.hidden = !(c.sess && c.sess.talk === 'webrtc');
-    c.soundBtn.textContent = c.video.muted ? 'Sound on' : 'Sound off';
+    c.soundBtn.textContent = c.video.muted ? tr("page_intercom.sound_on") : tr("page_intercom.sound_off");
     c.soundBtn.setAttribute('aria-pressed', String(!c.video.muted));
     c.soundBtn.classList.toggle('on', !c.video.muted);
-    c.talkBtn.textContent = c.talking ? 'Stop talking' : 'Talk';
+    c.talkBtn.textContent = c.talking ? tr("page_intercom.stop_talking") : tr("page_intercom.talk");
     c.talkBtn.setAttribute('aria-pressed', String(c.talking));
     c.talkBtn.classList.toggle('talking', c.talking);
     const again = c.box && c.box.querySelector('.snap-row .btn:not(.primary)');
@@ -134,17 +135,17 @@
     if (c.state === 'starting' || c.state === 'live') return;
     const helpers = c.helpers;
     hint(c, '');
-    if (!window.RTCPeerConnection) { note(c, 'Live video does not work in this browser.'); return; }
+    if (!window.RTCPeerConnection) { note(c, tr("page_intercom.live_video_does_not_work_in")); return; }
     c.state = 'starting';
-    c.liveBtn.textContent = 'Live';
+    c.liveBtn.textContent = tr("page_intercom.live");
     paint(c);
-    note(c, 'Starting live view…');
+    note(c, tr("page_intercom.starting_live_view"));
     const r = await post(helpers, '/live', { entity_id: c.eid });
     if (c.state !== 'starting') return;
     if (r.net || r.status !== 200 || !r.body.ok) {
       c.state = 'idle';
       paint(c);
-      note(c, r.net ? 'No connection.' : sayOf(r, 'Live view did not start.'));
+      note(c, r.net ? tr("page_intercom.no_connection") : sayOf(r, tr("page_intercom.live_view_did_not_start")));
       return;
     }
     c.sess = r.body;
@@ -155,7 +156,7 @@
     try {
       pc = new RTCPeerConnection({ iceServers: Array.isArray(c.sess.ice_servers) ? c.sess.ice_servers : [] });
     } catch {
-      return fail(c, 'Live video does not work in this browser. Showing a picture.');
+      return fail(c, tr("page_intercom.live_video_does_not_work_in_2"));
     }
     c.pc = pc;
     pc.addTransceiver('video', { direction: 'recvonly' });
@@ -177,25 +178,25 @@
       if (c.pc !== pc) return;
       const s = pc.connectionState;
       if (s === 'connected') connected(c);
-      else if (s === 'failed') fail(c, c.state === 'live' ? 'Live view lost its connection.' : 'Live view did not start. Showing a picture.');
+      else if (s === 'failed') fail(c, c.state === 'live' ? tr("page_intercom.live_view_lost_its_connection") : tr("page_intercom.live_view_did_not_start_showing"));
     };
     c.startTimer = setTimeout(() => {
-      if (c.pc === pc && c.state === 'starting') fail(c, 'Live view did not start. Showing a picture.');
+      if (c.pc === pc && c.state === 'starting') fail(c, tr("page_intercom.live_view_did_not_start_showing"));
     }, START_WAIT_MS);
     try {
       await pc.setLocalDescription(await pc.createOffer());
     } catch {
-      return fail(c, 'Live video does not work in this browser. Showing a picture.');
+      return fail(c, tr("page_intercom.live_video_does_not_work_in_2"));
     }
     const r2 = await post(helpers, `/live/${encodeURIComponent(c.sess.session)}/offer`, { offer: pc.localDescription.sdp });
     if (c.pc !== pc) return;
     if (r2.net || r2.status !== 200 || !r2.body.ok || typeof r2.body.answer !== 'string') {
-      return fail(c, (r2.net ? 'No connection.' : sayOf(r2, 'The camera did not start live video.')) + ' Showing a picture.', true);
+      return fail(c, (r2.net ? tr("page_intercom.no_connection") : sayOf(r2, tr("page_intercom.the_camera_did_not_start_live"))) + tr("page_intercom.showing_a_picture"), true);
     }
     try {
       await pc.setRemoteDescription({ type: 'answer', sdp: r2.body.answer });
     } catch {
-      return fail(c, 'Live view did not start. Showing a picture.');
+      return fail(c, tr("page_intercom.live_view_did_not_start_showing"));
     }
     c.offered = true;
     addRemote(c, r2.body.candidates);
@@ -210,9 +211,9 @@
     paint(c);
     note(c, '');
     const dot = h('span', { class: 'ic-live-dot', 'aria-hidden': 'true' });
-    if (c.helpers && c.helpers.note) c.helpers.note.replaceChildren(dot, document.createTextNode('Live'));
-    if (c.sess && c.sess.may_talk && c.sess.talk !== 'webrtc') hint(c, "Talking back isn't available for this camera.");
-    else if (c.sess && c.sess.talk === 'webrtc' && !canTalkHere()) hint(c, 'Talking needs a secure (https) address.');
+    if (c.helpers && c.helpers.note) c.helpers.note.replaceChildren(dot, document.createTextNode(tr("page_intercom.live")));
+    if (c.sess && c.sess.may_talk && c.sess.talk !== 'webrtc') hint(c, tr("page_intercom.talking_back_isnt_available_for"));
+    else if (c.sess && c.sess.talk === 'webrtc' && !canTalkHere()) hint(c, tr("page_intercom.talking_needs_a_secure_https_address"));
     schedulePoll(c, ((c.sess && c.sess.ping_s) || 20) * 1000);
   }
 
@@ -252,7 +253,7 @@
       if (c.talking) c.talkSent = true;
       addRemote(c, r.body.candidates);
     } else if (!r.net) {
-      return ended(c, r.body.live_code || r.body.code, sayOf(r, 'Live view ended.'));
+      return ended(c, r.body.live_code || r.body.code, sayOf(r, tr("page_intercom.live_view_ended")));
     }
     schedulePoll(c, c.state === 'live' ? (sess.ping_s || 20) * 1000 : FAST_POLL_MS);
   }
@@ -274,7 +275,7 @@
     teardown(c);
     c.sess = null;
     c.state = 'idle';
-    c.liveBtn.textContent = 'Live';
+    c.liveBtn.textContent = tr("page_intercom.live");
     hint(c, '');
     paint(c);
     if (sess && sendClose && c.helpers) post(c.helpers, `/live/${encodeURIComponent(sess.session)}/close`, {}, true);
@@ -291,9 +292,9 @@
   // Ended by the home: the time limit, the owner, or the page went quiet.
   function ended(c, code, text) {
     stop(c, false, '');
-    c.liveBtn.textContent = code === 'time_up' ? 'Keep watching' : 'Live';
-    note(c, text || 'Live view ended.');
-    setTimeout(() => { if (c.state === 'idle') note(c, text || 'Live view ended.'); }, 1500);
+    c.liveBtn.textContent = code === 'time_up' ? tr("page_intercom.keep_watching") : tr("page_intercom.live");
+    note(c, text || tr("page_intercom.live_view_ended"));
+    setTimeout(() => { if (c.state === 'idle') note(c, text || tr("page_intercom.live_view_ended")); }, 1500);
   }
 
   function sound(c) {
@@ -312,12 +313,12 @@
       alive(c);                       // ... and at once that it is off
       return;
     }
-    if (!canTalkHere()) { hint(c, 'Talking needs a secure (https) address.'); return; }
+    if (!canTalkHere()) { hint(c, tr("page_intercom.talking_needs_a_secure_https_address")); return; }
     hint(c, '');
     try {
       c.mic = await navigator.mediaDevices.getUserMedia({ audio: MIC });
     } catch {
-      hint(c, 'The microphone was not allowed. Allow it for this page and try again.');
+      hint(c, tr("page_intercom.the_microphone_was_not_allowed_allow"));
       return;
     }
     if (!c.audioTr) { for (const t of c.mic.getTracks()) t.stop(); c.mic = null; return; }
@@ -326,7 +327,7 @@
     } catch {
       for (const t of c.mic.getTracks()) t.stop();
       c.mic = null;
-      hint(c, 'Talking did not start.');
+      hint(c, tr("page_intercom.talking_did_not_start"));
       return;
     }
     c.talking = true;
@@ -348,16 +349,16 @@
     }
     const when = data && data.at ? new Date(data.at) : new Date();
     const c = ctls.get(eid);
-    const watch = h('button', { type: 'button', class: 'btn primary', text: 'Watch live', onclick: () => {
+    const watch = h('button', { type: 'button', class: 'btn primary', text: tr("page_intercom.watch_live"), onclick: () => {
       hideRing();
       if (!c) return;
       if (c.box && c.box.scrollIntoView) c.box.scrollIntoView({ behavior: 'smooth', block: 'center' });
       start(c);
     } });
-    const close = h('button', { type: 'button', class: 'btn', text: 'Close', onclick: hideRing });
+    const close = h('button', { type: 'button', class: 'btn', text: tr("page_intercom.close"), onclick: hideRing });
     ringEl.replaceChildren(
       h('div', { class: 'ic-ring-txt' },
-        h('div', { class: 'ic-ring-title', text: 'Someone is at the door' }),
+        h('div', { class: 'ic-ring-title', text: tr("page_intercom.someone_is_at_the_door") }),
         h('div', { class: 'ic-ring-time', text: when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })),
       c && c.box && c.box.isConnected && c.state !== 'live' ? watch : null, close);
     ringEl.hidden = false;
